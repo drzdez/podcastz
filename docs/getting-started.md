@@ -63,7 +63,7 @@ podcastz key test openai       # checks it without spending money
 podcastz key status            # shows where each key comes from, never the key
 ```
 
-The app's Settings page writes the same entry and checks the key when you save it. Lookup order: `PODCASTZ_OPENAI_API_KEY` (an explicit override), then the stored key, then `OPENAI_API_KEY` (the same for `ELEVENLABS`), so an old generic variable never hides a key you saved. Never paste a key into a conversation with an AI assistant.
+The app's Settings page writes the same entry and checks the key when you save it. Store keys this way, not in environment variables: variables are only an exception for CI, development and tests. If one is set anyway, the lookup order is `PODCASTZ_OPENAI_API_KEY` (an explicit override), then the stored key, then `OPENAI_API_KEY` (the same for `ELEVENLABS`), so an old generic variable never hides a key you saved. Never paste a key into a conversation with an AI assistant.
 
 ## 6. The app (optional, from source for now)
 

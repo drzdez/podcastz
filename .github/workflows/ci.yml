@@ -45,3 +45,16 @@ jobs:
         working-directory: app/src-tauri
       - run: cargo test
         working-directory: app/src-tauri
+      # devstack ADR 0006: the app (Rust, Credential Manager) and the CLI (Python keyring) share one
+      # entry per key; check both directions on the runner's own Credential Manager with throwaway services.
+      - uses: astral-sh/setup-uv@v6
+      - name: Key store interop (Rust <-> Python keyring)
+        shell: pwsh
+        run: |
+          cd app/src-tauri
+          cargo test -- --ignored interop_roundtrip_two_users interop_write_for_python
+          if ($LASTEXITCODE) { exit 1 }
+          uv run --directory ../../core python tests/keyring_interop.py check-rust-wrote
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test -- --ignored interop_read_from_python
+          if ($LASTEXITCODE) { exit 1 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "podcastz",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Prepare a two-voice learning podcast in a podcastz workspace: interview, research with curated sources, script, review against sources, audio via the podcastz CLI; hooks report the session to the podcastz app and hand it requests from the app.",
   "author": {
     "name": "drzdez"
