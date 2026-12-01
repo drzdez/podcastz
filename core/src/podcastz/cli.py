@@ -34,7 +34,7 @@ from . import workspace as wsmod
 from .audio import duration, mix, mix_episode
 from .check import check_project
 from .pricing import LANGS, PRICING, chars_per_hour, cost, cost_per_hour, fmt_hours, quote, rate_label
-from .project import STAGES, Project, create, data_home, done, load_json
+from .project import STAGES, Project, create, data_home, done, load_json, save_json
 from .tts import generate, list_voices
 
 JSON = False
@@ -243,6 +243,66 @@ def cmd_voices(a):
         print(f'{v["id"]:24}  {v["name"][:40]:40}  {",".join(v["languages"]) or "-":12}  {v.get("gender", "")}')
 
 
+def cmd_models(a):
+    """Text-to-speech models the app offers: grouped by provider, with price per audio hour for the
+    language, whether a key is available, and the provider's voices when they are fixed."""
+    lang = a.language
+    if a.project:
+        lang = lang or Project(a.project).lang
+    models = []
+    for mid, m in PRICING['models'].items():
+        prov = m['provider']
+        models.append({'id': mid, 'provider': prov, 'note': m.get('note', ''), 'rate': rate_label(mid),
+                       'usd_per_hour': round(cost_per_hour(mid, lang), 2) if lang else None,
+                       'instructions': bool(m.get('supports_instructions')),
+                       'default': mid == PRICING['default_model']})
+    providers = {p: {'key': secrets_store.source(p), 'voices': info.get('voices') or None,
+                     'note': info.get('note', '')} for p, info in PRICING['providers'].items()}
+    if JSON:
+        out({'language': lang, 'prices_as_of': PRICING.get('as_of'), 'models': models, 'providers': providers})
+        return
+    for m in models:
+        key = 'key ok' if providers[m['provider']]['key'] else 'no key'
+        price = f'${m["usd_per_hour"]:.2f}/h' if m['usd_per_hour'] is not None else m['rate']
+        print(f'{m["id"]:24} {m["provider"]:11} {price:10} {key:7} {m["note"]}')
+
+
+def cmd_configure(a):
+    """Set a podcast's text-to-speech model and voices (podcast.json). Changing them means the
+    affected lines are generated again (and paid again) at the next build."""
+    from .project import default_tts, default_voices
+    from .pricing import model_info
+    p = Project(a.project)
+    cfg = p.cfg
+    changed = []
+    if a.model and a.model != cfg['tts'].get('model'):
+        new_prov = model_info(a.model)['provider']
+        if new_prov != cfg['tts'].get('provider'):
+            cfg['tts'] = default_tts(a.model, p.lang)
+            cfg['voices'] = default_voices(a.model, cfg['speakers'])
+            if cfg.get('episodes'):
+                cfg['episodes'] = {}
+                changed.append('per-episode voices cleared (other provider)')
+        else:
+            cfg['tts']['model'] = a.model
+        changed.append(f'model {a.model}')
+    for item in a.voice or []:
+        if '=' not in item:
+            raise PodcastzError(f'--voice expects SPEAKER=VOICE, got "{item}"')
+        who, voice = (s.strip() for s in item.split('=', 1))
+        who = who.upper()
+        if who not in cfg['speakers']:
+            raise PodcastzError(f'Unknown speaker "{who}"; speakers: {", ".join(cfg["speakers"])}')
+        if voice:
+            cfg['voices'][who] = voice
+            changed.append(f'{who} = {voice}')
+    if changed:
+        save_json(p.path('podcast.json'), cfg)
+        emit('project', p, 'configured: ' + ', '.join(changed))
+    say('\n'.join(changed) or 'nothing changed',
+        {'project': p.slug, 'changed': changed, 'tts': cfg['tts'], 'voices': cfg['voices']})
+
+
 def cmd_sample(a):
     p = Project(a.project)
     p.require_audio_config()
@@ -399,11 +459,50 @@ def need_ws():
     return ws
 
 
+def repo_of(path):
+    """The repository a folder belongs to (nearest folder with .git): name, root and a one-line
+    description from its README, so the app can say which project a podcast belongs to."""
+    import re
+    d = os.path.abspath(path)
+    while True:
+        if os.path.exists(os.path.join(d, '.git')):
+            break
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+    about = ''
+    for name in ('README.md', 'readme.md', 'README'):
+        f = os.path.join(d, name)
+        if os.path.isfile(f):
+            with open(f, encoding='utf-8', errors='replace') as fh:
+                para = []
+                for line in fh:
+                    s = line.strip()
+                    if not s:
+                        if para:
+                            break
+                        continue
+                    if s.startswith(('#', '[![', '![', '<', '>', '|', '```')) or set(s) <= set('=-'):
+                        if para:
+                            break
+                        continue
+                    para.append(s)
+            text = ' '.join(para)
+            text = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', text)  # links → their text
+            text = re.sub(r'[*_`]', '', text)
+            about = text if len(text) <= 240 else text[:237].rsplit(' ', 1)[0] + '…'
+            break
+    return {'name': os.path.basename(d), 'root': d, 'about': about}
+
+
 def project_summary(p):
-    """What the app lists for a project: title, language, stage, episodes, sources, folder."""
+    """What the app lists for a project: title, language, stage, episodes, sources, folder, its repository."""
     return {'slug': p.slug, 'dir': p.dir, 'title': p.cfg.get('title'), 'language': p.lang, 'state': p.state(),
             'episodes': len(p.episodes()), 'owner': p.cfg.get('owner', {}).get('kind', 'own'),
-            'sources': {st: len(sources.items(p, st)) for st in sources.STATUSES}}
+            'sources': {st: len(sources.items(p, st)) for st in sources.STATUSES}, 'repo': repo_of(p.dir),
+            'speakers': p.cfg.get('speakers', []), 'voices': p.cfg.get('voices', {}),
+            'tts': {'provider': p.cfg.get('tts', {}).get('provider'), 'model': p.cfg.get('tts', {}).get('model')}}
 
 
 def cmd_info(a):
@@ -473,7 +572,8 @@ def cmd_workspace(a):
         return
     ws = need_ws()
     projects = [project_summary(Project(os.path.join(ws.projects_dir, slug))) for slug in ws.projects()]
-    st = {'workspace': ws.dir, 'projects_dir': ws.projects_dir, 'projects': projects, 'session': ws.session(), 'app': ws.app(),
+    st = {'workspace': ws.dir, 'projects_dir': ws.projects_dir, 'repo': repo_of(ws.dir), 'projects': projects,
+          'session': ws.session(), 'app': ws.app(),
           'requests': ws.requests()}
     if JSON:
         out(st)
@@ -597,6 +697,12 @@ def main(argv=None):
     s.add_argument('--by', default='session', choices=['session', 'user'])
     s.add_argument('--note')
     cmd('estimate', cmd_estimate, episodes=True)
+    s = cmd('models', cmd_models, project=False)
+    s.add_argument('project', nargs='?', help='podcast folder (prices in its language)')
+    s.add_argument('--language')
+    s = cmd('configure', cmd_configure)
+    s.add_argument('--model', help='text-to-speech model id (podcastz models)')
+    s.add_argument('--voice', action='append', metavar='SPEAKER=VOICE', help='voice of a speaker (repeatable)')
     s = cmd('voices', cmd_voices, project=False)
     s.add_argument('--provider', default='openai', choices=list(PRICING['providers']))
     s.add_argument('--language')

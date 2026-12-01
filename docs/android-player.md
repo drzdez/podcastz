@@ -1,0 +1,74 @@
+# Spec: podcastz player for Android (iOS later)
+
+Status: proposal (2026-12-01). Technology per the devstack standard (ADR 0005 shared Rust core, ADR 0008 audio playback), reference project for the Android build setup: another personal app with `apps/android` + a Rust core. Decisions by the maintainer: lives in this repository, import by file picker plus an optional "newest audio in Downloads", distributed as an APK from GitHub Releases first.
+
+## What it does
+
+- Plays podcastz episodes with their **script tree**: podcast → episode → chapter → replica (speaker and text). The replica being spoken is highlighted; tapping a chapter or replica plays from there.
+- **Resumes** where you stopped (per episode, and the last episode played opens at start).
+- **Bookmarks as tabs**: a row of tabs at the top, each one an exact place. A bookmark points to the start of a chapter, the start of a replica, or any moment in the episode; it has a name (default: chapter or replica text) and opens the tree scrolled to that place.
+- **Library storage you choose**: internal storage or the SD card, with the free space of each shown before importing and in Settings.
+- **Import** from anywhere the system file picker reaches (internal storage, SD card, USB disk, Google Drive, Downloads): a ZIP, several audio files or a folder. A **Newest in Downloads** button lists the newest ZIP and the last N audio files there (asks once for the audio-files permission).
+- Later: playing from a server (streaming or download), iOS, Android Auto.
+
+## What it plays (the package)
+
+A podcast package is a folder or a ZIP with:
+
+```
+podcast.json            optional: title, language, speakers (from the project)
+NN-slug.mp3             episodes
+NN-slug.json            timing manifest: chapters and replicas with start/end (written by podcastz build)
+```
+
+Plain audio files without a manifest are played too (no tree, just the file; chapters if the MP3 carries chapter tags later). The desktop app gets an **Export for phone** action (and `podcastz pack <project>`) that writes such a ZIP; `publish` to a synced folder keeps working.
+
+**Shared manifest schema.** This is the second consumer of the timing manifest, so the schema becomes shared and versioned (ADR 0008 point 6): `schemas/episode-manifest.schema.json` in this repository, a `schema: 1` field in every manifest (absent = 1), parsed by the Rust player core and validated by a test against manifests written by `podcastz build`.
+
+## Architecture
+
+| Part | Where | Does |
+|---|---|---|
+| `crates/player-core` (Rust, UniFFI) | this repo | parse and validate manifests and packages (ZIP), library model (podcasts, episodes, chapters, replicas), positions and bookmarks (SQLite), "where am I" queries (replica at time t, chapter of a replica), later the server client and download logic |
+| `apps/android` (Kotlin, Jetpack Compose) | this repo | UI, `MediaSessionService` with Media3 ExoPlayer (background playback, notification, lock screen, headphones, Bluetooth, audio focus), file picker (SAF) and copying into the library, optional MediaStore query of Downloads, storage choice and free space (`getExternalFilesDirs`, `StorageManager`/`StatFs`), update check |
+| `apps/ios` (later, SwiftUI) | this repo | the same core; AVPlayer, AVAudioSession, Now Playing and remote commands |
+
+The player runs natively; the core never drives playback, it receives position and end events and keeps the state. Gradle builds the Rust library with cargo-ndk and generates the Kotlin bindings with uniffi-bindgen (library mode); a fake-core source set lets the UI be developed without Rust (as in the reference project).
+
+Versions as the reference project: AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Media3 1.11, minSdk 26, targetSdk 36.
+
+## Library on the device
+
+- App-specific storage on the chosen volume (no storage permission): `<volume>/Android/data/io.github.drzdez.podcastz/files/library/<podcast-slug>/…`. Moving the library to another volume copies it and updates the database.
+- The database (positions, bookmarks, library index) lives in internal app storage and survives moving the audio.
+- Removing a podcast deletes its files; bookmarks and positions go with it.
+
+## Screens
+
+1. **Library**: podcasts with title, number of episodes, total length, progress; *Import* (picker), *Newest in Downloads*; storage line ("SD card: 12.4 GB free").
+2. **Podcast**: episodes with length and progress; continue button.
+3. **Player and tree** (the main screen):
+   - top: bookmark tabs (scrollable), *+* adds a bookmark here (choose: start of chapter, start of replica, exact time);
+   - middle: the tree, chapters collapsible, replicas with speaker; current replica highlighted and followed (toggle);
+   - bottom: player bar: play/pause, −15/+30 s, previous/next chapter, seek bar with chapter marks, speed 0.8–2×, sleep timer.
+4. **Bookmarks** (all bookmarks across podcasts, rename, delete, sort).
+5. **Settings**: library volume and free space, follow text, skip lengths, update check (on/off, check now), about and release notes.
+
+## Distribution
+
+- Built and signed on GitHub Actions on tags `android-v*`; APK attached to a GitHub Release; own `apps/android/CHANGELOG.md`.
+- Signing keystore per the release-secrets rule: `.signing/podcastz-android-release.jks`, passwords in Bitwarden, copies in GitHub secrets; losing it ends updates.
+- The app checks the latest `android-v*` release and offers the download; Android verifies that the update is signed with the same certificate. Google Play later (developer account, AAB, Play App Signing). To check: Google's developer verification for sideloaded apps.
+
+## Phases
+
+1. Shared manifest schema + `schema` field + `podcastz pack`/Export for phone; `crates/player-core` with manifest/package parsing, library and bookmarks, tests.
+2. Android skeleton from the reference project (fake core), player service with Media3, library import via picker, tree and resume.
+3. Bookmark tabs, storage choice and free space, Newest in Downloads, settings.
+4. GitHub build, signing, release, update check.
+5. Later: server playback, iOS, Android Auto, Play.
+
+## Open questions
+
+- Should Export for phone include the scripts' text only through the manifests (current: every replica's text is in the manifest), or also the Markdown scripts?
+- Sync of positions and bookmarks between the phone and the desktop app (later, with the server)?

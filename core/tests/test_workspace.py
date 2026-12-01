@@ -163,6 +163,40 @@ def test_new_with_speakers_info_and_workspace_gitignore(ws, monkeypatch, capsys,
     assert json.load(open(os.path.join(ws.dir, 'quiet-hour', 'podcast.json'), encoding='utf-8'))['speakers'] == ['HOST', 'EXPERT']
 
 
+def test_info_names_the_repository_a_podcast_belongs_to(tmp_path, capsys):
+    repo = tmp_path / 'learning-app'
+    (repo / '.git').mkdir(parents=True)
+    (repo / 'README.md').write_text('# Learning app\n\n[![ci](x)](y)\n\nAn app that teaches [DNS](https://x) '
+                                    'with *short* lessons.\nSecond line.\n\nMore text.\n', encoding='utf-8')
+    p = create(str(repo / 'podcast' / 'dns-basics'))
+    main(['--json', 'info', p.dir])
+    r = json.loads(capsys.readouterr().out)['repo']
+    assert r['name'] == 'learning-app'
+    assert r['about'] == 'An app that teaches DNS with short lessons. Second line.'
+
+
+def test_models_and_configure(tmp_path, capsys):
+    p = create(str(tmp_path / 'voices-test'), language_code='cs')
+    main(['--json', 'models', p.dir])
+    m = json.loads(capsys.readouterr().out)
+    ids = {x['id']: x for x in m['models']}
+    assert m['language'] == 'cs' and ids['gpt-4o-mini-tts']['default'] and ids['gpt-4o-mini-tts']['usd_per_hour'] > 0
+    assert 'marin' in m['providers']['openai']['voices'] and m['providers']['elevenlabs']['voices'] is None
+
+    assert main(['--json', 'configure', p.dir, '--voice', 'guest=coral']) == 0
+    cfg = json.load(open(p.path('podcast.json'), encoding='utf-8'))
+    assert cfg['voices']['GUEST'] == 'coral' and cfg['tts']['model'] == 'gpt-4o-mini-tts'
+    main(['--json', 'configure', p.dir, '--model', 'tts-1-hd'])       # same provider: settings kept
+    cfg = json.load(open(p.path('podcast.json'), encoding='utf-8'))
+    assert cfg['tts']['model'] == 'tts-1-hd' and cfg['voices']['GUEST'] == 'coral' and 'instructions' in cfg['tts']
+    main(['--json', 'configure', p.dir, '--model', 'eleven_multilingual_v2', '--voice', 'MODERATOR=abc123'])
+    cfg = json.load(open(p.path('podcast.json'), encoding='utf-8'))
+    assert cfg['tts']['provider'] == 'elevenlabs' and 'voice_settings' in cfg['tts']
+    assert cfg['voices'] == {'MODERATOR': 'abc123', 'GUEST': None}
+    capsys.readouterr()
+    assert main(['--json', 'configure', p.dir, '--voice', 'NOBODY=x']) == 2
+
+
 def test_handoff_and_open(tmp_path, monkeypatch, capsys):
     assert main(['handoff']) == 0
     text = capsys.readouterr().out

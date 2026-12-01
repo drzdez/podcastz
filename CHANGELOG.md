@@ -2,6 +2,15 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.4 – 2026-12-01
+
+- History: the workspaces and podcast folders you used recently (also those opened by another project's AI session with `podcastz open`) are listed under the workspace field; one click opens them again, × removes one.
+- Recent menu next to the tabs: the last podcasts you opened, marked as your own or with the name of the project they belong to.
+- Tooltips on podcasts, history entries and the menu say what the podcast is and which project it belongs to (the project's name and the first paragraph of its README).
+- A podcast of another project shows "Belongs to <project>" in the header instead of the AI session buttons.
+- CLI: `podcastz info` and `workspace status` report the repository a podcast belongs to.
+- Choose the voice model and voices in the app (Audio section): models grouped by provider with the price per audio hour in the podcast's language, the default marked ★, a note when the provider's key is missing; a voice per speaker from the provider's list (ElevenLabs voices listed live from your account) or any voice ID. The price updates after saving. CLI: `podcastz models`, `podcastz configure --model … --voice SPEAKER=VOICE`.
+
 ## 0.1.3 – 2026-11-27
 
 - Add podcast: create a new podcast in your podcast projects folder from the app (name, language, speakers), without the AI session.

@@ -8,10 +8,12 @@
   import { relaunch } from '@tauri-apps/plugin-process';
   import {
     cli, job, cancelJob, setWorkspace, startupProject, openSession, keyStatus, keySet, keyDelete, getSetting, setSetting,
+    rememberRecent, forgetRecent, type RecentEntry, type RepoInfo,
     type WorkspaceStatus, type ProjectSummary, type Source, type Issue, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
   } from '$lib/api';
   import Help from '$lib/Help.svelte';
   import Episodes from '$lib/Episodes.svelte';
+  import VoiceSetup from '$lib/VoiceSetup.svelte';
   import { shouldCheck, shouldOffer } from '$lib/update';
   import { RELEASES, releasesSince, itemHtml, type Release } from '$lib/releaseNotes';
 
@@ -38,6 +40,11 @@
   let notice = $state('');
 
   let slug = $state<string | null>(null);
+  // recently used workspaces and podcast folders (also those opened by other projects' AI sessions)
+  let recent = $state<RecentEntry[]>([]);
+  let recentMenu = $state(false);
+  const recentPodcasts = $derived(recent.filter((e) => e.kind === 'podcast'));
+  const recentWorkspaces = $derived(recent.filter((e) => e.kind === 'workspace'));
   // podcast folders outside the workspace: podcastz works on them but does not manage their storage
   let externals = $state<ProjectSummary[]>([]);
   let newOpen = $state(false);
@@ -110,7 +117,20 @@
     } else {
       notice = '';
       await setWorkspace(status.workspace);
+      recent = await rememberRecent({ kind: 'workspace', dir: status.workspace, external: false, repo: status.repo ?? null,
+        title: status.repo?.name ?? status.workspace.split(/[\\/]/).filter(Boolean).pop() ?? status.workspace });
     }
+  }
+
+  /** Tooltip text: what the podcast is and which project (repository) it belongs to. */
+  function tip(title: string, dir: string, repo?: RepoInfo | null, extra = '') {
+    return [title, extra, repo ? `Project: ${repo.name}${repo.about ? ' – ' + repo.about : ''}` : '', dir].filter(Boolean).join('\n');
+  }
+
+  async function openRecent(e: RecentEntry) {
+    recentMenu = false;
+    if (e.kind === 'workspace') { await useWorkspace(e.dir); tab = 'workspace'; }
+    else await openProjectDir(e.dir);
   }
 
   async function initWorkspace() {
@@ -340,6 +360,7 @@
       if (autoCheck && shouldCheck(lastCheck, Date.now())) checkForUpdates(false);
     })();
     (async () => {
+      recent = (await getSetting<RecentEntry[]>('recent')) ?? [];
       client = (await getSetting('client')) ?? 'claude';
       const ws = await getSetting('workspace');
       if (ws) await useWorkspace(ws);
@@ -355,6 +376,15 @@
   });
 
   $effect(() => { if (tab === 'project' && slug) loadProject(); });
+  // every podcast opened (from the list, the history, `podcastz open` or another session) goes to the history
+  let lastRemembered = '';
+  $effect(() => {
+    const p = project;
+    if (!p || p.dir === lastRemembered) return;
+    lastRemembered = p.dir;
+    rememberRecent({ kind: 'podcast', dir: p.dir, title: p.title ?? p.slug, external: p.external, repo: p.repo ?? null })
+      .then((r) => (recent = r));
+  });
 </script>
 
 <main>
@@ -362,13 +392,32 @@
     <h1>podcastz</h1>
     <nav>
       <button class:active={tab === 'workspace'} onclick={() => (tab = 'workspace')}>Workspace</button>
-      <button class:active={tab === 'project'} disabled={!slug} onclick={() => (tab = 'project')}>
+      <button class:active={tab === 'project'} disabled={!slug} onclick={() => (tab = 'project')}
+        title={project ? tip(project.title ?? project.slug, project.dir, project.repo, project.external ? 'Podcast of another project' : 'Own podcast') : ''}>
         {project?.slug ?? 'Project'}
       </button>
+      <div class="recentmenu">
+        <button class:active={recentMenu} disabled={!recentPodcasts.length} onclick={() => (recentMenu = !recentMenu)}>Recent ▾</button>
+        {#if recentMenu}
+          <div class="dropdown" role="menu">
+            {#each recentPodcasts as e (e.dir)}
+              <button role="menuitem" onclick={() => openRecent(e)}
+                title={tip(e.title, e.dir, e.repo, e.external ? 'Podcast of another project' : 'Own podcast')}>
+                <strong>{e.title}</strong>
+                <span class="badge" class:other={e.external}>{e.external ? (e.repo?.name ?? 'other project') : 'own'}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
       <button class:active={tab === 'settings'} onclick={() => { tab = 'settings'; loadKeys(); }}>Settings</button>
       <button class:active={tab === 'help'} onclick={() => { tab = 'help'; loadKeys(); }}>Help</button>
     </nav>
-    {#if status}
+    {#if tab === 'project' && project?.external}
+      <div class="session" title={tip(project.title ?? project.slug, project.dir, project.repo)}>
+        Belongs to <strong>{project.repo?.name ?? 'another project'}</strong>; its AI session keeps the scripts
+      </div>
+    {:else if status}
       <div class="session" class:alive={sessionAlive}>
         AI session: {status.session ? status.session.state : 'not started'}
         {#if sessionAlive}<button onclick={() => session(true)}>Show</button>{/if}
@@ -418,6 +467,21 @@
         <button onclick={chooseWorkspace}>Choose…</button>
         {#if workspace && !status}<button onclick={initWorkspace}>Make it a workspace</button>{/if}
       </div>
+      {#if recent.length}
+        <div class="history">
+          <small>Recent:</small>
+          {#each recent as e (e.dir)}
+            <span class="chip" class:current={e.dir === status?.workspace || e.dir === slug}>
+              <button onclick={() => openRecent(e)}
+                title={tip(e.title, e.dir, e.repo, e.kind === 'workspace' ? 'Podcast projects folder' : e.external ? 'Podcast of another project' : 'Own podcast')}>
+                {e.kind === 'workspace' ? '📁' : '🎧'} {e.title}
+                {#if e.kind === 'podcast'}<span class="badge" class:other={e.external}>{e.external ? (e.repo?.name ?? 'other project') : 'own'}</span>{/if}
+              </button>
+              <button class="x" title="Remove from the history" onclick={async () => (recent = await forgetRecent(e.dir))}>×</button>
+            </span>
+          {/each}
+        </div>
+      {/if}
       {#if !workspace}<p><small>Choose the folder for your own podcasts (podcastz keeps one subfolder per podcast there), or open a podcast folder that belongs to another project below.</small></p>{/if}
       {#if status}
         <div class="root">
@@ -451,7 +515,7 @@
           <thead><tr><th>Podcast</th><th>Stage</th><th>Episodes</th><th>Sources</th><th></th></tr></thead>
           <tbody>
             {#each status.projects as p (p.slug)}
-              <tr>
+              <tr title={tip(p.title ?? p.slug, p.dir, p.repo, `${p.state.stage ?? 'interview'}: ${p.state.message ?? ''}`)}>
                 <td><strong>{p.title ?? p.slug}</strong><br /><small>{p.slug} · {p.language ?? 'language not set'}</small></td>
                 <td>
                   <div class="stages">
@@ -486,8 +550,9 @@
         <table>
           <tbody>
             {#each externals as p (p.dir)}
-              <tr>
-                <td><strong>{p.title ?? p.slug}</strong><br /><small>{p.dir}</small></td>
+              <tr title={tip(p.title ?? p.slug, p.dir, p.repo, 'Podcast of another project')}>
+                <td><strong>{p.title ?? p.slug}</strong> <span class="badge other">{p.repo?.name ?? 'other project'}</span>
+                  <br /><small>{p.repo?.about || p.dir}</small></td>
                 <td>{p.state.stage ?? 'interview'}</td>
                 <td>{p.episodes} episodes</td>
                 <td class="actions">
@@ -552,6 +617,7 @@
       {/if}
 
       <h3>Audio</h3>
+      <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} onSaved={loadProject} />
       {#if estimate}
         <table>
           <thead><tr><th>Episode</th><th>Characters</th><th>Not generated</th><th>Est. min</th><th>Audio min</th></tr></thead>
@@ -658,6 +724,17 @@
   .key small.good { color: #0a7a3d; }
   .key small.bad { color: #b42318; }
   .check { display: flex; gap: 8px; align-items: center; }
+  .history { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 12px; }
+  .chip { display: inline-flex; align-items: center; border: 1px solid #d9dde5; border-radius: 16px; background: white; }
+  .chip.current { border-color: #1e4fa8; background: #eef3fc; }
+  .chip button { border: none; background: none; padding: 3px 4px 3px 10px; font-size: 13px; border-radius: 16px; }
+  .chip button.x { padding: 3px 8px 3px 2px; color: #8a90a0; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #d7efe0; color: #0a7a3d; margin-left: 4px; }
+  .badge.other { background: #fdecc8; color: #8a5a00; }
+  .recentmenu { position: relative; display: inline-block; }
+  .dropdown { position: absolute; top: 100%; left: 0; z-index: 20; background: white; border: 1px solid #d9dde5; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); min-width: 300px; padding: 4px; display: flex; flex-direction: column; }
+  .dropdown button { text-align: left; display: flex; justify-content: space-between; gap: 10px; border: none; padding: 8px 10px; }
+  .dropdown button:hover { background: #eef3fc; }
   .root { display: flex; gap: 10px; align-items: center; background: white; border: 1px solid #e3e6ec; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
   .root > div { flex: 1; }
   .root code { font-size: 13px; }

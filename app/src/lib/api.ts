@@ -5,14 +5,15 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 export type Stage = 'interview' | 'research' | 'script' | 'review' | 'ready';
 
 export interface ProjectState { stage?: Stage; message?: string; updated?: string }
+export interface RepoInfo { name: string; root: string; about: string }
 export interface ProjectSummary {
-  slug: string; dir: string; owner?: 'own' | 'client'; title?: string; language?: string | null; state: ProjectState; episodes: number;
+  slug: string; dir: string; owner?: 'own' | 'client'; repo?: RepoInfo | null; title?: string; language?: string | null; state: ProjectState; episodes: number;
   sources: { proposed: number; approved: number; rejected: number };
 }
 export interface SessionInfo { state: 'idle' | 'busy' | 'ended'; updated?: string; project?: string | null; session_id?: string }
 export interface Request { id: string; project?: string | null; text: string; status: string; created: string; result?: string }
 export interface WorkspaceStatus {
-  workspace: string; projects_dir: string; projects: ProjectSummary[]; session: SessionInfo | null; app: unknown; requests: Request[];
+  workspace: string; projects_dir: string; repo?: RepoInfo | null; projects: ProjectSummary[]; session: SessionInfo | null; app: unknown; requests: Request[];
 }
 export interface Source {
   id: string; title: string; origin: string; file?: string; kind?: string;
@@ -125,3 +126,21 @@ export const openSession = (workspace: string, focusOnly: boolean, continuePrevi
 
 /** A podcast folder given on the command line at startup (taken once). */
 export const startupProject = () => invoke<string | null>('startup_project');
+
+/** A recently used workspace or podcast folder (kept in the app settings, newest first). */
+export interface RecentEntry {
+  kind: 'workspace' | 'podcast'; dir: string; title: string; external: boolean;
+  repo?: RepoInfo | null; at: number;
+}
+export async function rememberRecent(entry: Omit<RecentEntry, 'at'>, max = 12): Promise<RecentEntry[]> {
+  const norm = (d: string) => d.replace(/[\\/]+$/, '').toLowerCase();
+  const list = ((await getSetting<RecentEntry[]>('recent')) ?? []).filter((e) => norm(e.dir) !== norm(entry.dir));
+  const next = [{ ...entry, at: Date.now() }, ...list].slice(0, max);
+  await setSetting('recent', next);
+  return next;
+}
+export async function forgetRecent(dir: string): Promise<RecentEntry[]> {
+  const next = ((await getSetting<RecentEntry[]>('recent')) ?? []).filter((e) => e.dir !== dir);
+  await setSetting('recent', next);
+  return next;
+}
