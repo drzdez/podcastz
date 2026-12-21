@@ -18,6 +18,8 @@ export interface WorkspaceStatus {
 export interface Source {
   id: string; title: string; origin: string; file?: string; original?: string; kind?: string;
   status: 'proposed' | 'approved' | 'rejected'; added_by: string; note?: string;
+  /** The origin as a local file or folder inside the project or its repository (from `source list`). */
+  origin_path?: string; origin_dir?: boolean; origin_text?: boolean;
 }
 /** A file under the project's sources/ folder; `source` is the id of the source that refers to it. */
 export interface SourceFile { name: string; path: string; size: number; ext: string; text: boolean; source: string | null }
@@ -26,7 +28,11 @@ export interface Issue { file: string; line: number; level: 'error' | 'warning';
 export interface Estimate {
   project: string; language: string; model: string; rate: string; chars: number; to_generate: number;
   est_hours: number; usd_total: number; usd_to_generate: number; usd_per_hour: number; audio_min: number;
-  episodes: { episode: string; lines: number; chars: number; to_generate: number; est_min: number; audio_min: number }[];
+  episodes: {
+    episode: string; lines: number; chars: number; to_generate: number; lines_to_generate: number; usd_to_generate: number;
+    /** none: no audio yet · mix: all lines generated, the MP3 needs assembling (free) · regenerate: changed lines cost money · current */
+    status: 'none' | 'mix' | 'regenerate' | 'current'; est_min: number; audio_min: number;
+  }[];
 }
 export interface EpisodeLine { index: number; speaker: string; text: string; start?: number; end?: number }
 export interface EpisodeChapter { title: string; first_line: number; start?: number }

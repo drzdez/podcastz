@@ -176,7 +176,8 @@ def cmd_source(a):
     if a.action == 'list':
         items = sources.items(p, a.status)
         if JSON:
-            out({'project': p.slug, 'dir': p.path('sources'), 'sources': items, 'files': sources.files(p)})
+            out({'project': p.slug, 'dir': p.path('sources'), 'sources': [sources.with_local(p, s) for s in items],
+                 'files': sources.files(p)})
             return
         for s in items:
             print(f'{s["id"]}  {s["status"]:9} {s["title"][:50]:50} {s.get("origin", "")}')
@@ -186,11 +187,11 @@ def cmd_source(a):
             raise PodcastzError('source read needs a file name in sources/ or a source id')
         name = a.id
         match = next((s for s in sources.items(p) if s['id'] == a.id), None)
-        if match:
-            if not match.get('file'):
-                raise PodcastzError(f'{a.id} has no text file in sources/')
-            name = match['file']
-        text = sources.read_text(p, name)
+        if match and not match.get('file'):
+            name, text = match['origin'], sources.read_origin(p, match)
+        else:
+            name = match['file'] if match else a.id
+            text = sources.read_text(p, name)
         if JSON:
             out({'project': p.slug, 'file': name, 'text': text})
         else:
@@ -212,6 +213,35 @@ def cmd_source(a):
 
 # ---------- audio ----------
 
+def audio_minutes(p, md):
+    """Length of an episode's MP3 in minutes: from its timing manifest, else measured with ffprobe;
+    None when there is no audio or it cannot be measured (ffprobe missing)."""
+    mp3 = p.path('audio', md[:-3] + '.mp3')
+    if not os.path.isfile(mp3):
+        return None
+    man = mp3[:-4] + '.json'
+    if os.path.isfile(man):
+        d = load_json(man).get('duration')
+        if d:
+            return round(d / 60, 1)
+    try:
+        return round(duration(mp3) / 60, 1)
+    except PodcastzError:
+        return None
+
+
+def audio_status(p, md, lines_new):
+    """What the episode's audio needs: 'none' (no audio, lines to generate), 'mix' (all lines cached, the
+    MP3 is missing or older than the script: assembling it again costs nothing), 'regenerate' (audio exists
+    but changed lines must be generated), 'current' (audio matches the script)."""
+    mp3 = p.path('audio', md[:-3] + '.mp3')
+    if not os.path.isfile(mp3):
+        return 'none' if lines_new else 'mix'
+    if lines_new:
+        return 'regenerate'
+    return 'mix' if os.path.getmtime(p.path('text', md)) > os.path.getmtime(mp3) else 'current'
+
+
 def cmd_estimate(a):
     p = Project(a.project)
     p.require_audio_config()
@@ -220,10 +250,12 @@ def cmd_estimate(a):
     for md in p.episodes(a.episode):
         plan = p.plan(md)
         chars = sum(len(t) for _, t, _, _ in plan)
-        new = sum(len(t) for _, t, _, s in plan if not done(s))
+        missing = [t for _, t, _, s in plan if not done(s)]
+        new = sum(len(t) for t in missing)
         rows.append({'episode': md[:-3], 'lines': len(plan), 'chars': chars, 'to_generate': new,
-                     'est_min': round(chars / cph * 60, 1),
-                     'audio_min': round(duration(p.path('audio', md[:-3] + '.mp3')) / 60, 1)})
+                     'lines_to_generate': len(missing), 'usd_to_generate': round(cost(new, model, p.lang), 2),
+                     'status': audio_status(p, md, len(missing)),
+                     'est_min': round(chars / cph * 60, 1), 'audio_min': audio_minutes(p, md) or 0})
     tc, tn = sum(r['chars'] for r in rows), sum(r['to_generate'] for r in rows)
     ta = sum(r['audio_min'] for r in rows)
     total = {'project': p.slug, 'title': p.cfg['title'], 'language': p.lang, 'model': model,

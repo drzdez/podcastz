@@ -281,7 +281,7 @@
   const staleAudio = $derived.by(() => {
     if (!scriptChange || !estimate) return [];
     const names = new Set([...scriptChange.changed, ...scriptChange.added].map((f) => f.replace(/\.md$/, '')));
-    return estimate.episodes.filter((e) => names.has(e.episode) && e.to_generate > 0 && e.audio_min > 0);
+    return estimate.episodes.filter((e) => names.has(e.episode) && e.status === 'regenerate');
   });
 
   async function ask(text: string) {
@@ -691,14 +691,31 @@
       <h3>Audio</h3>
       <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} onSaved={loadProject} />
       {#if estimate}
+        {@const current = estimate.episodes.filter((e) => e.status === 'current').length}
+        <p class="audiosum">
+          <strong>{current} of {estimate.episodes.length} episodes have current audio.</strong>
+          {#if estimate.to_generate}To generate: {estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0)} lines,
+            {estimate.to_generate.toLocaleString()} characters, <strong>${estimate.usd_to_generate.toFixed(2)}</strong>.
+          {:else if current < estimate.episodes.length}Nothing to pay: Generate audio only assembles the MP3s from lines already generated.
+          {:else}Nothing to generate.{/if}
+        </p>
         <table>
-          <thead><tr><th>Episode</th><th>Characters</th><th>Not generated</th><th>Est. min</th><th>Audio min</th></tr></thead>
+          <thead><tr><th>Episode</th><th>Audio</th><th>Lines to generate</th><th>Price</th><th>Length</th></tr></thead>
           <tbody>
-            {#each estimate.episodes as e}<tr><td>{e.episode}</td><td>{e.chars}</td><td>{e.to_generate}</td><td>{e.est_min}</td><td>{e.audio_min || '-'}</td></tr>{/each}
+            {#each estimate.episodes as e}
+              <tr class="st-{e.status}">
+                <td>{e.episode}</td>
+                <td><span class="st {e.status}">{{ current: '✓ current', regenerate: '⟳ regenerate changed lines', mix: '⟳ assemble again (free)', none: '○ not generated' }[e.status]}</span></td>
+                <td>{e.lines_to_generate ? `${e.lines_to_generate} of ${e.lines}` : `0 of ${e.lines}`}
+                  <br /><small>{e.to_generate ? `${e.to_generate.toLocaleString()} of ${e.chars.toLocaleString()} characters` : `${e.chars.toLocaleString()} characters, all generated`}</small></td>
+                <td>{e.usd_to_generate ? `$${e.usd_to_generate.toFixed(2)}` : '–'}</td>
+                <td>{e.audio_min ? `${e.audio_min} min` : '–'}<br /><small>estimate {e.est_min} min</small></td>
+              </tr>
+            {/each}
           </tbody>
         </table>
-        <p>{estimate.model}, {estimate.rate}: full ${estimate.usd_total.toFixed(2)}, still to generate
-          <strong>${estimate.usd_to_generate.toFixed(2)}</strong> (${estimate.usd_per_hour.toFixed(2)} per audio hour)</p>
+        <p><small>{estimate.model}, {estimate.rate}: all lines ${estimate.usd_total.toFixed(2)} (${estimate.usd_per_hour.toFixed(2)} per audio hour).
+          Generated lines are kept in the project's cache, so only new or changed lines are paid again.</small></p>
         <div class="row">
           <button disabled={jobId !== null || issues.some((i) => i.level === 'error')}
             onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
@@ -746,6 +763,9 @@
       <div class="row">
         <button disabled={checking} onclick={() => checkForUpdates(true)}>{checking ? 'Checking…' : 'Check now'}</button>
         <small>{updateMsg || (lastCheck ? `Last check ${new Date(lastCheck).toLocaleString()}` : 'Not checked yet')}</small>
+        {#if installing}<small>{installing}</small>
+        {:else if available}<button class="primary" disabled={jobId !== null} onclick={installUpdate}
+          title={jobId !== null ? 'Wait until the audio task finishes' : ''}>Update now to {available.version}</button>{/if}
         {#if skippedVersion}<small>· skipped {skippedVersion}
           <button class="link" onclick={async () => { skippedVersion = null; await setSetting('skippedVersion', null); }}>undo</button></small>{/if}
       </div>
@@ -760,6 +780,7 @@
     </section>
   {:else if tab === 'help'}
     <Help {status} {workspace} {keys} {checking} {updateMsg} {autoCheck} {lastCheck}
+      availableVersion={available?.version ?? null} {installing} installBlocked={jobId !== null} onInstall={installUpdate}
       onCheckUpdates={() => checkForUpdates(true)} onOpenSettings={() => (tab = 'settings')} />
   {/if}
 </main>
@@ -813,6 +834,13 @@
   .newform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
   .newform .row { grid-column: 1 / -1; margin: 0; }
   select { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; }
+  .audiosum { margin: 10px 0 4px; }
+  .st { font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+  .st.current { background: #d7efe0; color: #0a7a3d; }
+  .st.regenerate { background: #fde7d9; color: #9a3412; font-weight: 600; }
+  .st.mix { background: #e3e8f2; color: #1e4fa8; }
+  .st.none { background: #eceef2; color: #4b5563; }
+  tr.st-regenerate td:first-child { border-left: 3px solid #f59e0b; }
   .dot { color: #c2410c; margin-left: 4px; font-size: 12px; }
   .changed { display: flex; gap: 14px; align-items: flex-start; background: #fff4e5; border: 2px solid #f59e0b; border-radius: 10px; padding: 12px 16px; margin: 10px 0 14px; box-shadow: 0 2px 10px rgba(245, 158, 11, 0.25); }
   .changed .icon { font-size: 28px; line-height: 1; color: #c2410c; }

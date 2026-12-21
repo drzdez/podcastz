@@ -2,6 +2,14 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.6 – 2026-12-21
+
+- Audio: the table says for every episode whether its audio is current, which lines must be generated again (how many, how many characters, the price), whether the MP3 only needs assembling again (free) or has not been made yet; a summary above it says how many episodes are current and what is left to pay.
+- The price and the audio table no longer disappear when `ffprobe` cannot be run: the audio length comes from the episode's timing manifest.
+- ffmpeg and ffprobe are found even when the app was started with an outdated PATH (for example right after an update): the app reads the current user and system PATH.
+- Check for updates (Help, Settings) offers *Update now* right next to the result when a newer version exists.
+- Sources: a source whose origin is a file or folder in the podcast's project (for example `docs/…` in another project's repository) can be read in the app, opened in its program, shown in its folder or opened in markdownz.
+
 ## 0.1.5 – 2026-12-21
 
 - The app notices when a script changes (for example when the AI session edits it): a clear notice on the podcast page lists the changed, new and removed episodes, and says when the audio is older than the script. Check, price and player reload by themselves; no need to reopen the podcast. The podcast's tab shows a dot, and the taskbar icon flashes when the window is in the background.

@@ -146,9 +146,59 @@ fn cli_command(args: &[String], cwd: Option<&str>) -> Result<Command, String> {
         cmd.current_dir(dir);
     }
     cmd.env("PYTHONIOENCODING", "utf-8");
+    cmd.env("PATH", child_path());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     Ok(cmd)
+}
+
+/// PATH for the CLI and the tool lookup: the app's own PATH plus the user's and the machine's PATH as
+/// stored right now. An app started by an installer, an updater restart or before ffmpeg was
+/// installed inherits an outdated PATH and would not find ffmpeg/ffprobe otherwise.
+fn child_path() -> std::ffi::OsString {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&own).collect();
+    for dir in stored_path_dirs() {
+        if !dirs.iter().any(|d| d.as_os_str().eq_ignore_ascii_case(dir.as_os_str())) {
+            dirs.push(dir);
+        }
+    }
+    std::env::join_paths(dirs).unwrap_or(own)
+}
+
+#[cfg(windows)]
+fn stored_path_dirs() -> Vec<PathBuf> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let read = |root, key: &str| -> Option<String> {
+        let (key, name) = (wide(key), wide("Path"));
+        let mut size: u32 = 0;
+        let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+        // SAFETY: plain registry reads into a buffer of the size the first call reports
+        unsafe {
+            if RegGetValueW(root, key.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) != 0 {
+                return None;
+            }
+            let mut buf = vec![0u16; (size as usize).div_ceil(2) + 1];
+            size = (buf.len() * 2) as u32;
+            if RegGetValueW(root, key.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut size) != 0 {
+                return None;
+            }
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            Some(String::from_utf16_lossy(&buf[..len]))
+        }
+    };
+    [read(HKEY_CURRENT_USER, "Environment"),
+     read(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")]
+        .into_iter().flatten()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .filter(|d| !d.as_os_str().is_empty())
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn stored_path_dirs() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// Run a short CLI command and return its stdout (JSON). `stdin` carries secrets such as API keys.
@@ -342,8 +392,10 @@ fn find_markdownz() -> Option<PathBuf> {
 fn open_in_markdownz(path: String, project: String) -> Result<(), String> {
     let root = project_root(&project)?;
     let file = PathBuf::from(&path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
-    if !file.starts_with(&root) {
-        return Err("only files inside the podcast project can be opened".into());
+    // the project folder, or the repository it lives in (a client project's own docs used as sources)
+    let repo = root.ancestors().find(|d| d.join(".git").exists()).map(PathBuf::from);
+    if !file.starts_with(&root) && !repo.is_some_and(|r| file.starts_with(r)) {
+        return Err("only files inside the podcast project or its repository can be opened".into());
     }
     let app = find_markdownz().ok_or("markdownz is not installed")?;
     let mut cmd = if cfg!(target_os = "macos") && app.extension().is_some_and(|e| e == "app") {
@@ -358,8 +410,7 @@ fn open_in_markdownz(path: String, project: String) -> Result<(), String> {
 
 fn on_path(name: &str) -> Option<PathBuf> {
     let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).map(|d| d.join(&file)).find(|p| p.is_file())
+    std::env::split_paths(&child_path()).map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
 /// What the Help page shows under "Setup check": app version, the CLI and its version, ffmpeg.
@@ -538,6 +589,15 @@ mod tests {
         assert_ne!(before["scripts"]["01-a.md"], after["scripts"]["01-a.md"]);
         assert!(project_stamp(dir.join("text").display().to_string()).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn child_path_keeps_the_own_path_first() {
+        let own: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+        let merged: Vec<PathBuf> = std::env::split_paths(&child_path()).collect();
+        assert_eq!(&merged[..own.len()], &own[..]);
+        #[cfg(windows)]
+        assert!(merged.len() >= own.len() && !stored_path_dirs().is_empty());
     }
 
     #[test]

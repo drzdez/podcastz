@@ -2,7 +2,7 @@
   // The podcast's sources: the curated list (approve / reject) and a reader for the files in sources/.
   // Text and Markdown are shown here; web pages open in the browser, downloaded documents (PDF, Word, ...)
   // in the system's default program, Markdown optionally in markdownz.
-  import { openPath, openUrl } from '@tauri-apps/plugin-opener';
+  import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
   import { cli, markdownzApp, openInMarkdownz, type Source, type SourceFile, type SourceList } from './api';
   import { renderMarkdown } from './markdown';
 
@@ -54,7 +54,16 @@
 
   async function mdz(name: string) {
     const f = fileOf(name);
-    if (f) { try { await openInMarkdownz(f.path, project); } catch (e) { readError = String(e); } }
+    if (f) await mdzPath(f.path);
+  }
+  async function mdzPath(path: string) {
+    try { await openInMarkdownz(path, project); } catch (e) { readError = String(e); }
+  }
+  async function open(path: string) {
+    try { await openPath(path); } catch (e) { readError = String(e); }
+  }
+  async function reveal(path: string) {
+    try { await revealItemInDir(path); } catch (e) { readError = String(e); }
   }
 
   /** Links in the reader: web links open in the browser, links to other files in sources/ open here. */
@@ -86,16 +95,24 @@
       <div class="source {s.status}" class:active={reading?.source?.id === s.id}>
         <div class="head">
           {#if text}<button class="title" onclick={() => read(text.name, s)} title="Read in the app">{s.title}</button>
+          {:else if s.origin_text}<button class="title" onclick={() => read(s.id, s)} title="Read in the app">{s.title}</button>
           {:else}<strong>{s.title}</strong>{/if}
           <span class="status {s.status}">{s.status}</span>
         </div>
         <small>
           {#if isWeb(s.origin)}<a href={s.origin} onclick={(e) => { e.preventDefault(); openUrl(s.origin); }} title="Open in the browser">{s.origin}</a>
+          {:else if s.origin_path}<a href={s.origin_path} onclick={(e) => { e.preventDefault(); open(s.origin_path!); }} title={s.origin_path}>{s.origin}</a>
           {:else}{s.origin}{/if}
           {s.note ? ' – ' + s.note : ''} · {s.kind ? s.kind + ' · ' : ''}by {s.added_by}
         </small>
         <div class="actions">
-          {#if text}<button onclick={() => read(text.name, s)}>Read</button>{/if}
+          {#if text}<button onclick={() => read(text.name, s)}>Read</button>
+          {:else if s.origin_text}<button onclick={() => read(s.id, s)}>Read</button>{/if}
+          {#if s.origin_path}
+            <button onclick={() => open(s.origin_path!)} title={s.origin_path}>{s.origin_dir ? 'Open folder' : 'Open file'}</button>
+            {#if !s.origin_dir}<button onclick={() => reveal(s.origin_path!)} title="Show the file in its folder">Show in folder</button>{/if}
+            {#if !s.origin_dir && markdownz && isMd(s.origin_path)}<button onclick={() => mdzPath(s.origin_path!)}>markdownz</button>{/if}
+          {/if}
           {#if isWeb(s.origin)}<button onclick={() => openUrl(s.origin)} title={s.origin}>Web page</button>{/if}
           {#if orig}<button onclick={() => openPath(orig.path)} title={`sources/${orig.name} (${size(orig.size)})`}>Original {orig.ext}</button>{/if}
           {#if text && markdownz && isMd(text.name)}<button onclick={() => mdz(text.name)}>markdownz</button>{/if}
@@ -123,15 +140,17 @@
 
   {#if reading}
     {@const f = fileOf(reading.name)}
+    {@const path = f?.path ?? reading.source?.origin_path}
     <div class="reader">
       <div class="bar">
-        <strong title={f?.path}>{reading.source?.title ?? reading.name}</strong>
+        <strong title={path}>{reading.source?.title ?? reading.name}</strong>
         {#if reading.source && isWeb(reading.source.origin)}<button onclick={() => openUrl(reading!.source!.origin)}>Web page</button>{/if}
-        {#if f}<button onclick={() => openPath(f.path)}>Open in its program</button>{/if}
-        {#if f && markdownz && isMd(f.name)}<button onclick={() => mdz(f.name)}>markdownz</button>{/if}
+        {#if path}<button onclick={() => open(path)}>Open in its program</button>
+          <button onclick={() => reveal(path)}>Show in folder</button>{/if}
+        {#if path && markdownz && isMd(path)}<button onclick={() => mdzPath(path)}>markdownz</button>{/if}
         <button onclick={() => (reading = null)} title="Close the reader">×</button>
       </div>
-      <small class="path">sources/{reading.name}</small>
+      <small class="path">{f ? `sources/${reading.name}` : (path ?? reading.name)}</small>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="doc" onclick={onReaderClick}>
         {#if isMd(reading.name)}{@html renderMarkdown(reading.text)}

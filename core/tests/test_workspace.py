@@ -259,3 +259,54 @@ def test_json_build_dry_run(ws, monkeypatch, capsys):
     assert main(['--json', 'workspace', 'status']) == 0
     st = json.loads(capsys.readouterr().out)
     assert st['projects'][0]['slug'] == 'how-dns-works'
+
+
+def test_estimate_says_what_each_episode_needs(ws, monkeypatch, capsys):
+    p = create(ws.path('how-dns-works'), language_code='en')
+    for name, body in (('01-dns.md', 'MODERATOR: Hello there.\nGUEST: Hi.\n'), ('02-zones.md', 'MODERATOR: Zones.\n')):
+        with open(p.path('text', name), 'w', encoding='utf-8') as f:
+            f.write(f'# {name}\n\n{body}')
+    p = Project(p.dir)
+    # episode 01: every line cached and an MP3 newer than the script -> current
+    for _, _, _, seg in p.plan('01-dns.md'):
+        os.makedirs(os.path.dirname(seg), exist_ok=True)
+        with open(seg, 'wb') as f:
+            f.write(b'\0' * 2000)
+    with open(p.path('audio', '01-dns.mp3'), 'wb') as f:
+        f.write(b'\0' * 10)
+    with open(p.path('audio', '01-dns.json'), 'w', encoding='utf-8') as f:
+        json.dump({'duration': 90}, f)
+    # no ffprobe needed: the duration comes from the manifest, a missing tool does not fail the estimate
+    monkeypatch.setattr('podcastz.audio.shutil.which', lambda name: None)
+    assert main(['--json', 'estimate', p.dir]) == 0
+    rows = {r['episode']: r for r in json.loads(capsys.readouterr().out.strip().splitlines()[-1])['episodes']}
+    assert rows['01-dns']['status'] == 'current' and rows['01-dns']['audio_min'] == 1.5
+    assert rows['02-zones']['status'] == 'none' and rows['02-zones']['lines_to_generate'] == 1
+    # a changed line in 01 -> regenerate that line only
+    with open(p.path('text', '01-dns.md'), 'a', encoding='utf-8') as f:
+        f.write('GUEST: Bye.\n')
+    assert main(['--json', 'estimate', p.dir]) == 0
+    rows = {r['episode']: r for r in json.loads(capsys.readouterr().out.strip().splitlines()[-1])['episodes']}
+    assert rows['01-dns']['status'] == 'regenerate' and rows['01-dns']['lines_to_generate'] == 1
+
+
+def test_source_origin_inside_the_client_repository(tmp_path, capsys):
+    repo = tmp_path / 'client-app'
+    (repo / '.git').mkdir(parents=True)
+    (repo / 'docs').mkdir()
+    (repo / 'docs' / 'practical-exam.md').write_text('# Practical exam\n', encoding='utf-8')
+    (tmp_path / 'outside.md').write_text('secret', encoding='utf-8')
+    p = create(str(repo / 'podcast' / 'exam-prep'), language_code='en')
+    sources.add(p, 'Practical exam', 'docs/practical-exam.md', kind='user-file')
+    sources.add(p, 'Docs folder', 'docs', kind='user-file')
+    sources.add(p, 'Outside', str(tmp_path / 'outside.md'), kind='user-file')
+    sources.add(p, 'Web', 'https://example.org/x', kind='web')
+    main(['--json', 'source', 'list', p.dir])
+    listed = {s['id']: s for s in json.loads(capsys.readouterr().out.strip().splitlines()[-1])['sources']}
+    assert listed['s001']['origin_path'] == str(repo / 'docs' / 'practical-exam.md') and listed['s001']['origin_text']
+    assert listed['s002']['origin_dir'] is True
+    assert 'origin_path' not in listed['s003'] and 'origin_path' not in listed['s004']
+    main(['--json', 'source', 'read', p.dir, 's001'])
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])['text'] == '# Practical exam\n'
+    with pytest.raises(PodcastzError):
+        sources.read_origin(p, sources.items(p)[2])

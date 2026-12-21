@@ -1,6 +1,6 @@
 [package]
 name = "podcastz-app"
-version = "0.1.5"
+version = "0.1.6"
 description = "Desktop app for podcastz"
 authors = ["drzdez"]
 license = "MIT"
@@ -39,7 +39,7 @@ panic = "abort"
 strip = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Registry"] }
 
 [target.'cfg(not(windows))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "sync-secret-service"] }

@@ -20,6 +20,52 @@ def items(p, status=None):
     return [s for s in load(p)['sources'] if not status or s.get('status') == status]
 
 
+def repo_root(path):
+    """The nearest folder above `path` with .git, or None."""
+    d = os.path.abspath(path)
+    while not os.path.exists(os.path.join(d, '.git')):
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+    return d
+
+
+def _inside(root, path):
+    try:
+        return os.path.commonpath([os.path.realpath(root), os.path.realpath(path)]) == os.path.realpath(root)
+    except ValueError:  # other drive
+        return False
+
+
+def origin_path(p, origin):
+    """A source's origin as a local file or folder, when it is one: an absolute path, or a path relative
+    to the project folder or to the repository the project lives in (a client project's own docs).
+    Only places inside the project or its repository count, so the app never opens arbitrary files."""
+    if not origin or '://' in origin:
+        return None
+    roots = [p.dir] + [r for r in [repo_root(p.dir)] if r]
+    if os.path.isabs(origin):
+        candidates = [origin]
+    else:
+        candidates = [os.path.join(r, origin) for r in roots]
+    for c in candidates:
+        c = os.path.normpath(c)
+        if os.path.exists(c) and any(_inside(r, c) for r in roots):
+            return c
+    return None
+
+
+def with_local(p, s):
+    """A source entry plus where its origin is on disk (for the app's Open and Read buttons)."""
+    path = origin_path(p, s.get('origin'))
+    if not path:
+        return s
+    is_dir = os.path.isdir(path)
+    return {**s, 'origin_path': path, 'origin_dir': is_dir,
+            'origin_text': not is_dir and os.path.splitext(path)[1].lower() in TEXT_EXTENSIONS}
+
+
 def add(p, title, origin, file=None, kind=None, status='proposed', by='session', note=None, original=None):
     if status not in STATUSES:
         raise PodcastzError(f'Unknown status "{status}". Statuses: {", ".join(STATUSES)}')
@@ -90,9 +136,21 @@ def read_text(p, name):
     full = os.path.realpath(os.path.join(root, name))
     if os.path.commonpath([root, full]) != root or not os.path.isfile(full):
         raise PodcastzError(f'No file sources/{name}')
+    return _text(full, f'sources/{name}')
+
+
+def _text(full, label):
     if os.path.splitext(full)[1].lower() not in TEXT_EXTENSIONS:
-        raise PodcastzError(f'sources/{name} is not a text file; open it in its own program')
+        raise PodcastzError(f'{label} is not a text file; open it in its own program')
     if os.path.getsize(full) > MAX_TEXT_BYTES:
-        raise PodcastzError(f'sources/{name} is too large to show here; open it in its own program')
+        raise PodcastzError(f'{label} is too large to show here; open it in its own program')
     with open(full, encoding='utf-8', errors='replace') as f:
         return f.read()
+
+
+def read_origin(p, s):
+    """The text of a source whose origin is a local file (inside the project or its repository)."""
+    path = origin_path(p, s.get('origin'))
+    if not path or os.path.isdir(path):
+        raise PodcastzError(f'{s["id"]} has no text file in sources/ and its origin is not a local file')
+    return _text(path, s['origin'])

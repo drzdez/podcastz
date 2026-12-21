@@ -14,8 +14,14 @@
     lastCheck: number | null;
     onCheckUpdates: () => void;
     onOpenSettings: () => void;
+    /** A newer version found by the last check, offered right next to the check button. */
+    availableVersion: string | null;
+    installing: string | null;
+    installBlocked: boolean;
+    onInstall: () => void;
   }
-  let { status, workspace, keys, checking, updateMsg, autoCheck, lastCheck, onCheckUpdates, onOpenSettings }: Props = $props();
+  let { status, workspace, keys, checking, updateMsg, autoCheck, lastCheck, onCheckUpdates, onOpenSettings,
+    availableVersion, installing, installBlocked, onInstall }: Props = $props();
 
   let diag = $state<Diagnostics | null>(null);
   let copied = $state(false);
@@ -136,6 +142,9 @@
   <div class="row">
     <button disabled={checking} onclick={onCheckUpdates}>{checking ? 'Checking…' : 'Check for updates'}</button>
     <small>{updateMsg}</small>
+    {#if installing}<small>{installing}</small>
+    {:else if availableVersion}<button class="primary" disabled={installBlocked} onclick={onInstall}
+      title={installBlocked ? 'Wait until the audio task finishes' : ''}>Update now to {availableVersion}</button>{/if}
   </div>
   <p><small>Automatic check {autoCheck ? 'once a day' : 'off'}{lastCheck ? `, last ${new Date(lastCheck).toLocaleString()}` : ''} ·
     <a href="#settings" onclick={(e) => { e.preventDefault(); onOpenSettings(); }}>change in Settings</a></small></p>
@@ -159,4 +168,5 @@
   h4 { margin: 12px 0 4px; }
   pre.handoff { white-space: pre-wrap; background: white; color: #1d2330; border: 1px solid #e3e6ec; border-radius: 6px; padding: 10px; max-height: 360px; overflow: auto; font-size: 12px; }
   li { margin: 3px 0; }
+  button.primary { background: #1e4fa8; border-color: #1e4fa8; color: white; }
 </style>
