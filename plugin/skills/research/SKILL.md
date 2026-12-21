@@ -16,6 +16,7 @@ Input: `BRIEF.md` (topic, goal, level, sources policy). Output: `sources/` and `
 - Copy text only as far as needed and attributed; summarise in your own words otherwise.
 - Write down conflicts between sources explicitly (`sources/conflicts.md`), with both claims and their origins. Don't silently pick one.
 - Material extracted from documents (for example .docx or PDF converted to text) goes into `sources/` as text, with the original file named as the origin.
+- Documents you download (PDF, Word, spreadsheets) are kept in the project, in `sources/originals/`, next to their extracted text, and registered with `--original`; the user reads them from the app (text in the app, documents in their default program, web pages in the browser). Keep the URL as `--origin` so the web page stays one click away.
 
 ## The source list (`sources/index.json`)
 
@@ -23,8 +24,10 @@ Register every source so the user can curate it (in the app or by telling you):
 
 ```
 podcastz source add <project> --title "RFC 1034 – Domain names" --origin https://www.rfc-editor.org/rfc/rfc1034 --file rfc1034.md --kind standard --note "primary definition of resolvers"
+podcastz source add <project> --title "Operator manual" --origin https://example.org/manual.pdf --file operator-manual.md --original originals/operator-manual.pdf --kind manual
 podcastz source list <project> [--status approved]
 podcastz source set <project> s003 --status approved|rejected [--note "..."]
+podcastz source read <project> s003          # the text of a source (or a file name in sources/)
 ```
 
 - New sources start as `proposed`. Sources the user provided can be added with `--status approved --by user`.

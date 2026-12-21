@@ -4,7 +4,7 @@ Projects
   podcastz new <folder|slug> [--language cs] [--model M] [--title T]
   podcastz state <project> [stage] [-m message]
   podcastz check <project>                 validate scripts before audio (exit 1 on errors)
-  podcastz source list|add|set <project> ...   curated sources (sources/index.json)
+  podcastz source list|add|set|read <project> ...   curated sources (sources/index.json)
 Audio
   podcastz languages | quote --language cs --hours 1
   podcastz estimate <project> [-e 01 02]   characters, minutes, cost (total / still to generate)
@@ -176,16 +176,30 @@ def cmd_source(a):
     if a.action == 'list':
         items = sources.items(p, a.status)
         if JSON:
-            out({'project': p.slug, 'sources': items})
+            out({'project': p.slug, 'dir': p.path('sources'), 'sources': items, 'files': sources.files(p)})
             return
         for s in items:
             print(f'{s["id"]}  {s["status"]:9} {s["title"][:50]:50} {s.get("origin", "")}')
         print(f'{len(items)} sources')
+    elif a.action == 'read':
+        if not a.id:
+            raise PodcastzError('source read needs a file name in sources/ or a source id')
+        name = a.id
+        match = next((s for s in sources.items(p) if s['id'] == a.id), None)
+        if match:
+            if not match.get('file'):
+                raise PodcastzError(f'{a.id} has no text file in sources/')
+            name = match['file']
+        text = sources.read_text(p, name)
+        if JSON:
+            out({'project': p.slug, 'file': name, 'text': text})
+        else:
+            sys.stdout.write(text)
     elif a.action == 'add':
         if not (a.title and a.origin):
             raise PodcastzError('source add needs --title and --origin')
         s = sources.add(p, a.title, a.origin, file=a.file, kind=a.kind, status=a.status or 'proposed',
-                        by=a.by, note=a.note)
+                        by=a.by, note=a.note, original=a.original)
         emit('sources', p, f'{s["id"]} added: {s["title"]}')
         say(f'{s["id"]} {s["status"]}: {s["title"]}', s)
     else:
@@ -686,12 +700,13 @@ def main(argv=None):
     cmd('check', cmd_check)
     cmd('episodes', cmd_episodes, episodes=True)
     s = cmd('source', cmd_source, project=False)
-    s.add_argument('action', choices=['list', 'add', 'set'])
+    s.add_argument('action', choices=['list', 'add', 'set', 'read'])
     s.add_argument('project')
-    s.add_argument('id', nargs='?')
+    s.add_argument('id', nargs='?', help='source id (set, read) or a file name in sources/ (read)')
     s.add_argument('--title')
     s.add_argument('--origin', help='URL, document reference or path of the original')
     s.add_argument('--file', help='file in sources/ holding the extracted text')
+    s.add_argument('--original', help='file in sources/ holding the downloaded original (PDF, Word, ...)')
     s.add_argument('--kind', help='e.g. web, standard, paper, book, user-file')
     s.add_argument('--status', choices=sources.STATUSES)
     s.add_argument('--by', default='session', choices=['session', 'user'])

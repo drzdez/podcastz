@@ -2,6 +2,14 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.5 – 2026-12-21
+
+- The app notices when a script changes (for example when the AI session edits it): a clear notice on the podcast page lists the changed, new and removed episodes, and says when the audio is older than the script. Check, price and player reload by themselves; no need to reopen the podcast. The podcast's tab shows a dot, and the taskbar icon flashes when the window is in the background.
+- Script and player: new and reworded replicas are highlighted until you confirm the notice; episodes whose audio is older than the script are marked.
+- Sources: read the podcast's sources inside the app (Markdown and text), follow links between them, open the web page in the browser, downloaded documents (PDF, Word, ...) in their default program and Markdown in markdownz if it is installed. Other files in `sources/` are listed too.
+- CLI: `podcastz source read`, `podcastz source add --original` for a downloaded document kept in `sources/originals/`; `source list --json` lists the files in `sources/`.
+- Claude Code plugin 0.3.2: the research skill keeps downloaded documents in the project and registers them with `--original`.
+
 ## 0.1.4 – 2026-12-01
 
 - History: the workspaces and podcast folders you used recently (also those opened by another project's AI session with `podcastz open`) are listed under the workspace field; one click opens them again, × removes one.

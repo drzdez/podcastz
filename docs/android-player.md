@@ -9,6 +9,7 @@ Status: proposal (2026-12-01). Technology per the devstack standard (ADR 0005 sh
 - **Bookmarks as tabs**: a row of tabs at the top, each one an exact place. A bookmark points to the start of a chapter, the start of a replica, or any moment in the episode; it has a name (default: chapter or replica text) and opens the tree scrolled to that place.
 - **Library storage you choose**: internal storage or the SD card, with the free space of each shown before importing and in Settings.
 - **Import** from anywhere the system file picker reaches (internal storage, SD card, USB disk, Google Drive, Downloads): a ZIP, several audio files or a folder. A **Newest in Downloads** button lists the newest ZIP and the last N audio files there (asks once for the audio-files permission).
+- **After the episode ends** (setting `podcast_after_end`, the same name and values in every podcastz player and in apps that embed it): `next` (default) plays the following episode in the podcast's order, from its saved position; `stop` stops; `repeat` plays the episode again. The order is the podcast's display order, which may differ from the episode number `NN` (`NN` stays the episode id and the cache key). The playback service applies the setting, so it works with the screen off.
 - Later: playing from a server (streaming or download), iOS, Android Auto.
 
 ## What it plays (the package)
@@ -52,7 +53,7 @@ Versions as the reference project: AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Med
    - middle: the tree, chapters collapsible, replicas with speaker; current replica highlighted and followed (toggle);
    - bottom: player bar: play/pause, −15/+30 s, previous/next chapter, seek bar with chapter marks, speed 0.8–2×, sleep timer.
 4. **Bookmarks** (all bookmarks across podcasts, rename, delete, sort).
-5. **Settings**: library volume and free space, follow text, skip lengths, update check (on/off, check now), about and release notes.
+5. **Settings**: library volume and free space, after the episode ends (next / stop / repeat), follow text, skip lengths, update check (on/off, check now), about and release notes.
 
 ## Distribution
 

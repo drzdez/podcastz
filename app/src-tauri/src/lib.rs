@@ -262,16 +262,98 @@ const AUDIO_EXTENSIONS: [&str; 3] = ["mp3", "m4a", "wav"];
 
 fn playable(path: &str, project: &str) -> Result<PathBuf, String> {
     let file = PathBuf::from(path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
-    let root = PathBuf::from(project).canonicalize().map_err(|e| format!("{project}: {e}"))?;
+    let root = project_root(project)?;
     let audio = file.extension().and_then(|e| e.to_str())
         .is_some_and(|e| AUDIO_EXTENSIONS.iter().any(|a| a.eq_ignore_ascii_case(e)));
-    if !root.join("podcast.json").is_file() {
-        return Err(format!("{project} is not a podcast project"));
-    }
     if !audio || !file.starts_with(&root) {
         return Err("only audio files inside the podcast project can be played".into());
     }
     Ok(file)
+}
+
+fn project_root(project: &str) -> Result<PathBuf, String> {
+    let root = PathBuf::from(project).canonicalize().map_err(|e| format!("{project}: {e}"))?;
+    if !root.join("podcast.json").is_file() {
+        return Err(format!("{project} is not a podcast project"));
+    }
+    Ok(root)
+}
+
+/// A cheap fingerprint of a podcast's scripts and source list, polled by the app to notice
+/// changes made by an AI session or an editor: `text/*.md` → [modified ms, size], and the
+/// modification time of `sources/index.json`. Reads only metadata, never runs the CLI.
+#[tauri::command]
+fn project_stamp(project: String) -> Result<serde_json::Value, String> {
+    let root = project_root(&project)?;
+    Ok(stamp_of(&root))
+}
+
+fn modified_ms(m: &std::fs::Metadata) -> u64 {
+    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn stamp_of(root: &std::path::Path) -> serde_json::Value {
+    let mut scripts = serde_json::Map::new();
+    if let Ok(entries) = std::fs::read_dir(root.join("text")) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".md") {
+                continue;
+            }
+            if let Ok(m) = e.metadata() {
+                scripts.insert(name, serde_json::json!([modified_ms(&m), m.len()]));
+            }
+        }
+    }
+    let sources = std::fs::metadata(root.join("sources").join("index.json")).map(|m| modified_ms(&m)).unwrap_or(0);
+    serde_json::json!({ "scripts": scripts, "sources": sources })
+}
+
+/// markdownz, the maintainer's Markdown viewer, if it is installed: `$MARKDOWNZ_APP`, the usual
+/// install folders, or PATH.
+#[tauri::command]
+fn markdownz_app() -> Option<String> {
+    find_markdownz().map(|p| p.display().to_string())
+}
+
+fn find_markdownz() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("MARKDOWNZ_APP").map(PathBuf::from).filter(|p| p.exists()) {
+        return Some(p);
+    }
+    let mut candidates = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "LOCALAPPDATA"] {
+            if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+                let base = if var == "LOCALAPPDATA" { base.join("Programs") } else { base };
+                candidates.push(base.join("Markdownz").join("markdownz.exe"));
+                candidates.push(base.join("markdownz").join("markdownz.exe"));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/Applications/Markdownz.app"));
+        candidates.push(PathBuf::from("/Applications/markdownz.app"));
+    }
+    candidates.into_iter().find(|p| p.exists()).or_else(|| on_path("markdownz"))
+}
+
+/// Open a Markdown file of a podcast project in markdownz.
+#[tauri::command]
+fn open_in_markdownz(path: String, project: String) -> Result<(), String> {
+    let root = project_root(&project)?;
+    let file = PathBuf::from(&path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
+    if !file.starts_with(&root) {
+        return Err("only files inside the podcast project can be opened".into());
+    }
+    let app = find_markdownz().ok_or("markdownz is not installed")?;
+    let mut cmd = if cfg!(target_os = "macos") && app.extension().is_some_and(|e| e == "app") {
+        let mut c = Command::new("open");
+        c.arg("-a").arg(&app);
+        c
+    } else {
+        Command::new(&app)
+    };
+    cmd.arg(&file).env_remove(CHILD_MARKER).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn on_path(name: &str) -> Option<PathBuf> {
@@ -383,7 +465,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             cli, start_job, cancel_job, set_workspace, open_session, key_status, key_set, key_delete, diagnostics,
-            allow_audio, startup_project
+            allow_audio, startup_project, project_stamp, markdownz_app, open_in_markdownz
         ])
         .build(tauri::generate_context!())
         .expect("error while building podcastz")
@@ -441,6 +523,23 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn stamp_changes_when_a_script_changes() {
+        let dir = std::env::temp_dir().join(format!("podcastz-stamp-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("text")).unwrap();
+        std::fs::write(dir.join("podcast.json"), "{}").unwrap();
+        std::fs::write(dir.join("text").join("01-a.md"), "A: one").unwrap();
+        std::fs::write(dir.join("text").join("notes.txt"), "x").unwrap();
+        let before = project_stamp(dir.display().to_string()).unwrap();
+        assert_eq!(before["scripts"].as_object().unwrap().len(), 1);
+        std::fs::write(dir.join("text").join("01-a.md"), "A: one, changed").unwrap();
+        let after = project_stamp(dir.display().to_string()).unwrap();
+        assert_ne!(before["scripts"]["01-a.md"], after["scripts"]["01-a.md"]);
+        assert!(project_stamp(dir.join("text").display().to_string()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn gui_programs_are_not_the_cli() {
         // notepad is a GUI program; cmd is a console one

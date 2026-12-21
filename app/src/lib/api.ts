@@ -16,9 +16,12 @@ export interface WorkspaceStatus {
   workspace: string; projects_dir: string; repo?: RepoInfo | null; projects: ProjectSummary[]; session: SessionInfo | null; app: unknown; requests: Request[];
 }
 export interface Source {
-  id: string; title: string; origin: string; file?: string; kind?: string;
+  id: string; title: string; origin: string; file?: string; original?: string; kind?: string;
   status: 'proposed' | 'approved' | 'rejected'; added_by: string; note?: string;
 }
+/** A file under the project's sources/ folder; `source` is the id of the source that refers to it. */
+export interface SourceFile { name: string; path: string; size: number; ext: string; text: boolean; source: string | null }
+export interface SourceList { project: string; dir: string; sources: Source[]; files: SourceFile[] }
 export interface Issue { file: string; line: number; level: 'error' | 'warning'; message: string }
 export interface Estimate {
   project: string; language: string; model: string; rate: string; chars: number; to_generate: number;
@@ -144,3 +147,10 @@ export async function forgetRecent(dir: string): Promise<RecentEntry[]> {
   await setSetting('recent', next);
   return next;
 }
+/** Fingerprint of a podcast's scripts (text/*.md → [modified ms, size]) and of sources/index.json. */
+export interface ProjectStamp { scripts: Record<string, [number, number]>; sources: number }
+export const projectStamp = (project: string) => invoke<ProjectStamp>('project_stamp', { project });
+
+/** markdownz (Markdown viewer), if installed. */
+export const markdownzApp = () => invoke<string | null>('markdownz_app');
+export const openInMarkdownz = (path: string, project: string) => invoke<void>('open_in_markdownz', { path, project });

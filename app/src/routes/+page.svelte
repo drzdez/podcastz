@@ -6,13 +6,15 @@
   import { listen } from '@tauri-apps/api/event';
   import { check, type Update } from '@tauri-apps/plugin-updater';
   import { relaunch } from '@tauri-apps/plugin-process';
+  import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
   import {
     cli, job, cancelJob, setWorkspace, startupProject, openSession, keyStatus, keySet, keyDelete, getSetting, setSetting,
-    rememberRecent, forgetRecent, type RecentEntry, type RepoInfo,
-    type WorkspaceStatus, type ProjectSummary, type Source, type Issue, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
+    rememberRecent, forgetRecent, projectStamp, type RecentEntry, type RepoInfo, type ProjectStamp,
+    type WorkspaceStatus, type ProjectSummary, type Issue, type EpisodeView, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
   } from '$lib/api';
   import Help from '$lib/Help.svelte';
   import Episodes from '$lib/Episodes.svelte';
+  import Sources from '$lib/Sources.svelte';
   import VoiceSetup from '$lib/VoiceSetup.svelte';
   import { shouldCheck, shouldOffer } from '$lib/update';
   import { RELEASES, releasesSince, itemHtml, type Release } from '$lib/releaseNotes';
@@ -53,7 +55,24 @@
   let newLang = $state('');
   let newSpeakers = $state('MODERATOR, GUEST');
   let languages = $state<{ code: string; name: string }[]>([]);
-  let sources = $state<Source[]>([]);
+  // scripts changed on disk (by the AI session or an editor) since the project was loaded
+  let scriptChange = $state<{ changed: string[]; added: string[]; removed: string[]; at: number } | null>(null);
+  let reloadKey = $state(0);
+  let stamp: ProjectStamp | null = null;
+  let stampDir = '';
+  // replicas as last confirmed by the user (episode → "SPEAKER\0text"), to mark new and reworded ones
+  let confirmed: Record<string, Set<string>> = {};
+  let latest: EpisodeView[] = [];
+  let changedLines = $state<Record<string, number[]>>({});
+  const lineKey = (l: { speaker: string; text: string }) => `${l.speaker}\u0000${l.text}`;
+  const asConfirmed = (eps: EpisodeView[]) => Object.fromEntries(eps.map((e) => [e.episode, new Set(e.lines.map(lineKey))]));
+  async function episodesOf(dir: string, cwd: string) {
+    try { return (await cli<{ episodes: EpisodeView[] }>(['episodes', dir], cwd)).episodes; } catch { return null; }
+  }
+  function confirmChange() {
+    scriptChange = null; changedLines = {};
+    confirmed = asConfirmed(latest);
+  }
   let issues = $state<Issue[]>([]);
   let estimate = $state<Estimate | null>(null);
   let estimateError = $state('');
@@ -96,7 +115,6 @@
   async function loadProject() {
     if (!slug || !projCwd) return;
     const cwd = projCwd;
-    try { sources = (await cli<{ sources: Source[] }>(['source', 'list', slug], cwd)).sources; } catch { sources = []; }
     try { issues = (await cli<{ issues: Issue[] }>(['check', slug], cwd)).issues; } catch { issues = []; }
     try { estimate = await cli<Estimate>(['estimate', slug], cwd); estimateError = ''; }
     catch (e) { estimate = null; estimateError = String((e as Error).message ?? e); }
@@ -215,11 +233,56 @@
     } catch (e) { notice = String(e); }
   }
 
-  async function setSource(s: Source, st: 'approved' | 'rejected' | 'proposed') {
-    await cli(['source', 'set', slug!, s.id, '--status', st], projCwd);
-    await loadProject();
-    await refresh();
+  /** Notice script and source changes made outside the app: reload the views and say what changed. */
+  let watching = false;
+  async function watchProject() {
+    const dir = project?.dir;
+    if (!dir || watching) return;
+    watching = true;
+    try {
+      const next = await projectStamp(dir);
+      if (stampDir !== dir || !stamp) {
+        stamp = next; stampDir = dir; scriptChange = null; changedLines = {};
+        latest = (await episodesOf(dir, projCwd)) ?? [];
+        confirmed = asConfirmed(latest);
+        return;
+      }
+      const before = stamp.scripts, now = next.scripts;
+      const changed = Object.keys(now).filter((f) => before[f] && (before[f][0] !== now[f][0] || before[f][1] !== now[f][1]));
+      const added = Object.keys(now).filter((f) => !before[f]);
+      const removed = Object.keys(before).filter((f) => !now[f]);
+      const sourcesChanged = next.sources !== stamp.sources;
+      stamp = next;
+      if (changed.length || added.length || removed.length) {
+        const merge = (a: string[] = [], b: string[]) => [...new Set([...a, ...b])].sort();
+        scriptChange = {
+          changed: merge(scriptChange?.changed, changed), added: merge(scriptChange?.added, added),
+          removed: merge(scriptChange?.removed, removed), at: Date.now(),
+        };
+        const eps = await episodesOf(dir, projCwd);
+        if (eps) {
+          latest = eps;
+          changedLines = Object.fromEntries(eps.map((e) => {
+            const known = confirmed[e.episode];
+            return [e.episode, e.lines.filter((l) => !known?.has(lineKey(l))).map((l) => l.index)];
+          }).filter(([, idx]) => (idx as number[]).length));
+        }
+        reloadKey++;
+        await loadProject();
+        if (!document.hasFocus()) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
+      } else if (sourcesChanged) {
+        reloadKey++;
+        await refresh();
+      }
+    } catch { /* folder gone or busy: try again on the next tick */ } finally { watching = false; }
   }
+
+  /** What the change means for the audio: characters of the changed episodes not generated yet. */
+  const staleAudio = $derived.by(() => {
+    if (!scriptChange || !estimate) return [];
+    const names = new Set([...scriptChange.changed, ...scriptChange.added].map((f) => f.replace(/\.md$/, '')));
+    return estimate.episodes.filter((e) => names.has(e.episode) && e.to_generate > 0 && e.audio_min > 0);
+  });
 
   async function ask(text: string) {
     if (!text.trim() || !status) return;
@@ -244,6 +307,7 @@
     }, (id) => (jobId = id));
     jobId = null; progress = null;
     jobLog = [...jobLog, `exit code ${code}`];
+    reloadKey++;
     await loadProject();
     await refresh();
   }
@@ -372,7 +436,8 @@
     loadKeys();
     loadExternals();
     const timer = setInterval(() => { if (jobId === null) refresh(); }, 3000);
-    return () => { clearInterval(timer); unlistenOpen.then((f) => f()); };
+    const watcher = setInterval(watchProject, 2000);
+    return () => { clearInterval(timer); clearInterval(watcher); unlistenOpen.then((f) => f()); };
   });
 
   $effect(() => { if (tab === 'project' && slug) loadProject(); });
@@ -394,7 +459,7 @@
       <button class:active={tab === 'workspace'} onclick={() => (tab = 'workspace')}>Workspace</button>
       <button class:active={tab === 'project'} disabled={!slug} onclick={() => (tab = 'project')}
         title={project ? tip(project.title ?? project.slug, project.dir, project.repo, project.external ? 'Podcast of another project' : 'Own podcast') : ''}>
-        {project?.slug ?? 'Project'}
+        {project?.slug ?? 'Project'}{#if scriptChange}<span class="dot" title="The script changed">●</span>{/if}
       </button>
       <div class="recentmenu">
         <button class:active={recentMenu} disabled={!recentPodcasts.length} onclick={() => (recentMenu = !recentMenu)}>Recent ▾</button>
@@ -572,33 +637,40 @@
       <h2>{project.title ?? project.slug}</h2>
       <p><small>{project.state.stage}: {project.state.message ?? ''}</small>
         <button onclick={() => openPath(projectDir)}>Open folder</button></p>
+      {#if scriptChange}
+        <div class="changed" role="alert">
+          <div class="icon">⚠</div>
+          <div class="body">
+            <strong>The script changed</strong> <small>at {new Date(scriptChange.at).toLocaleTimeString()}; the check, price and player below are already reloaded.</small>
+            <ul>
+              {#each scriptChange.changed as f}<li>changed <code>{f}</code>{#if changedLines[f.replace(/\.md$/, '')]?.length}{' – '}{changedLines[f.replace(/\.md$/, '')].length} new or reworded replicas, highlighted in the script{/if}</li>{/each}
+              {#each scriptChange.added as f}<li>new <code>{f}</code></li>{/each}
+              {#each scriptChange.removed as f}<li>removed <code>{f}</code></li>{/each}
+            </ul>
+            {#if staleAudio.length}
+              <p><strong>The audio is older than the script:</strong>
+                {#each staleAudio as e, i}{i ? ', ' : ''}{e.episode} ({e.to_generate} characters not generated){/each}.
+                Generate audio again when the script is final; only changed lines cost money.</p>
+            {/if}
+            {#if issues.some((i) => i.level === 'error')}<p><strong>The check found errors</strong> in the new script (see Scripts).</p>{/if}
+          </div>
+          <div class="buttons">
+            <button onclick={() => (projectView = 'listen')}>Read the script</button>
+            <button onclick={confirmChange} title="Hide this notice and the highlights">OK</button>
+          </div>
+        </div>
+      {/if}
       <div class="subnav">
         <button class:active={projectView === 'overview'} onclick={() => (projectView = 'overview')}>Sources, check and audio</button>
         <button class:active={projectView === 'listen'} onclick={() => (projectView = 'listen')}>Script and player</button>
       </div>
     {#if projectView === 'listen'}
-      <Episodes workspace={projCwd} slug={project.dir} />
+      <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} />
     {:else}
 
       <h3>Sources</h3>
-      <table>
-        <thead><tr><th>Source</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-          {#each sources as s (s.id)}
-            <tr class={s.status}>
-              <td><strong>{s.title}</strong><br /><small>{s.origin}{s.note ? ' – ' + s.note : ''}</small></td>
-              <td>{s.status}<br /><small>by {s.added_by}</small></td>
-              <td class="actions">
-                {#if s.status !== 'approved'}<button onclick={() => setSource(s, 'approved')}>Approve</button>{/if}
-                {#if s.status !== 'rejected'}<button onclick={() => setSource(s, 'rejected')}>Reject</button>{/if}
-                <button onclick={() => ask(`Re-check source ${s.id} (${s.title}) in project ${project.slug} and summarise what it adds.`)}>Re-check</button>
-              </td>
-            </tr>
-          {:else}
-            <tr><td colspan="3">No sources listed yet.</td></tr>
-          {/each}
-        </tbody>
-      </table>
+      <Sources project={project.dir} cwd={projCwd} external={project.external} {reloadKey}
+        onAsk={(t) => ask(t)} onChanged={refresh} />
       {#if project.external}
         <p><small>This podcast belongs to another project; its AI session writes and keeps the scripts and sources.</small></p>
       {:else}
@@ -709,8 +781,6 @@
   button:disabled { opacity: 0.5; cursor: default; }
   table { width: 100%; border-collapse: collapse; background: white; margin: 8px 0; }
   th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eceef2; vertical-align: top; }
-  tr.rejected td { opacity: 0.5; }
-  tr.approved td:first-child { border-left: 3px solid #0a7a3d; }
   .actions { white-space: nowrap; }
   .stages { display: flex; gap: 4px; }
   .stages span { font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #eceef2; color: #8a90a0; }
@@ -743,6 +813,14 @@
   .newform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
   .newform .row { grid-column: 1 / -1; margin: 0; }
   select { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; }
+  .dot { color: #c2410c; margin-left: 4px; font-size: 12px; }
+  .changed { display: flex; gap: 14px; align-items: flex-start; background: #fff4e5; border: 2px solid #f59e0b; border-radius: 10px; padding: 12px 16px; margin: 10px 0 14px; box-shadow: 0 2px 10px rgba(245, 158, 11, 0.25); }
+  .changed .icon { font-size: 28px; line-height: 1; color: #c2410c; }
+  .changed .body { flex: 1; }
+  .changed strong { color: #9a3412; }
+  .changed ul { margin: 6px 0; padding-left: 18px; }
+  .changed p { margin: 6px 0 0; }
+  .changed .buttons { display: flex; flex-direction: column; gap: 6px; }
   .subnav { display: flex; gap: 6px; margin: 8px 0 14px; border-bottom: 1px solid #d9dde5; }
   .subnav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
   .subnav button.active { border-bottom-color: #1e4fa8; font-weight: 600; }

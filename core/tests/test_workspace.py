@@ -72,6 +72,34 @@ def test_sources_index(ws):
     assert [x['id'] for x in sources.items(p, 'approved')] == ['s001']
 
 
+def test_source_files_and_reading(ws, capsys):
+    p = create(ws.path('how-dns-works'), language_code='en')
+    os.makedirs(p.path('sources', 'originals'))
+    with open(p.path('sources', 'rfc1034.md'), 'w', encoding='utf-8') as f:
+        f.write('# RFC 1034\n\nDomain names.\n')
+    with open(p.path('sources', 'originals', 'rfc1034.pdf'), 'wb') as f:
+        f.write(b'%PDF-1.4')
+    with open(p.path('sources', 'notes.txt'), 'w', encoding='utf-8') as f:
+        f.write('loose notes')
+    sources.add(p, 'RFC 1034', 'https://www.rfc-editor.org/rfc/rfc1034', file='rfc1034.md',
+                original='originals/rfc1034.pdf')
+    files = {f['name']: f for f in sources.files(p)}
+    assert set(files) == {'rfc1034.md', 'originals/rfc1034.pdf', 'notes.txt'}
+    assert files['originals/rfc1034.pdf']['source'] == 's001' and not files['originals/rfc1034.pdf']['text']
+    assert files['notes.txt']['source'] is None and files['notes.txt']['text']
+
+    main(['--json', 'source', 'read', p.dir, 's001'])
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])['text'].startswith('# RFC 1034')
+    main(['--json', 'source', 'read', p.dir, 'notes.txt'])
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])['text'] == 'loose notes'
+    for bad in ('originals/rfc1034.pdf', '../podcast.json', 'nope.md'):
+        with pytest.raises(PodcastzError):
+            sources.read_text(p, bad)
+    main(['--json', 'source', 'list', p.dir])
+    listed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert listed['sources'][0]['original'] == 'originals/rfc1034.pdf' and len(listed['files']) == 3
+
+
 def test_key_lookup_order(monkeypatch, fake_vault):
     # (1) PODCASTZ_<P>_API_KEY override, (2) stored key, (3) generic provider variable
     assert secrets_store.lookup('openai') == (None, None)

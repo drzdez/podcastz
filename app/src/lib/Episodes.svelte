@@ -3,8 +3,12 @@
   // and highlights the replica being spoken, using the timing manifest the build writes next to the MP3.
   import { cli, audioUrl, type EpisodeView, type EpisodeLine } from './api';
 
-  interface Props { workspace: string; slug: string }
-  let { workspace, slug }: Props = $props();
+  interface Props {
+    workspace: string; slug: string; reloadKey?: number;
+    /** Replicas (by index) that are new or reworded since the script was last confirmed, per episode. */
+    changedLines?: Record<string, number[]>;
+  }
+  let { workspace, slug, reloadKey = 0, changedLines = {} }: Props = $props();
 
   let episodes = $state<EpisodeView[]>([]);
   let selected = $state<string | null>(null);
@@ -102,7 +106,7 @@
     document.getElementById(`line-${current.index}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
 
-  $effect(() => { slug; workspace; load(); });
+  $effect(() => { slug; workspace; reloadKey; load(); });
 </script>
 
 <svelte:window onkeydown={onKey} onbeforeunload={savePosition} />
@@ -114,6 +118,8 @@
     {#each episodes as e (e.episode)}
       <button class:active={e.episode === selected} onclick={() => select(e.episode)}>
         <strong>{e.title}</strong>
+        {#if e.audio?.changed_since || (e.audio && !e.audio.timed)}<span class="warn">⚠ script newer than the audio</span>{/if}
+        {#if changedLines[e.episode]?.length}<span class="new">{changedLines[e.episode].length} new or changed lines</span>{/if}
         <small>{e.lines.length} lines · {e.chapters.length} chapters · {e.audio ? (e.audio.duration ? fmt(e.audio.duration) : 'audio') : 'no audio'}</small>
       </button>
     {:else}
@@ -147,8 +153,8 @@
             </div>
           {/if}
           <div class="hints">
-            {#if !timed}<small>No timings for this script (the script changed after the audio was made, or the audio is older): plays, but cannot jump to lines.</small>
-            {:else if ep.audio?.changed_since}<small>The script file changed after the audio was made; text and audio may differ.</small>
+            {#if !timed}<div class="stale">⚠ The script changed after the audio was made: the audio plays the older version and cannot jump to lines. Generate the audio again when the script is final.</div>
+            {:else if ep.audio?.changed_since}<div class="stale">⚠ The script file changed after the audio was made; text and audio may differ.</div>
             {:else}<small>Click a line to play from there. Space: play/pause, ←/→: 10 s.</small>{/if}
             {#if timed}<label><input type="checkbox" bind:checked={follow} /> follow the text</label>{/if}
           </div>
@@ -164,7 +170,8 @@
             <h3>{#if timed}<button class="link" onclick={() => seek(g.start)}>{g.title}</button> <small>{fmt(g.start)}</small>{:else}{g.title}{/if}</h3>
           {/if}
           {#each g.lines as l (l.index)}
-            <p id={`line-${l.index}`} class="line" class:current={current?.index === l.index} class:clickable={timed}>
+            <p id={`line-${l.index}`} class="line" class:current={current?.index === l.index} class:clickable={timed}
+              class:fresh={changedLines[ep.episode]?.includes(l.index)} title={changedLines[ep.episode]?.includes(l.index) ? 'New or changed since you last confirmed the script' : undefined}>
               {#if timed}
                 <button class="replica" onclick={() => seek(l.start)} title={fmt(l.start)}>
                   <span class="who">{l.speaker}</span> {l.text}
@@ -205,4 +212,8 @@
   .who { font-size: 11px; font-weight: 700; color: #1e4fa8; margin-right: 6px; letter-spacing: 0.03em; }
   button.link { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
   .error { color: #b42318; }
+  .warn { font-size: 11px; color: #9a3412; background: #fff4e5; border-radius: 4px; padding: 0 4px; align-self: flex-start; }
+  .new { font-size: 11px; color: #0a7a3d; background: #d7efe0; border-radius: 4px; padding: 0 4px; align-self: flex-start; }
+  .stale { background: #fff4e5; border: 1px solid #f59e0b; color: #9a3412; border-radius: 6px; padding: 6px 10px; font-size: 13px; flex: 1; }
+  .line.fresh { border-left: 3px solid #0a7a3d; background: #eefaf2; }
 </style>
