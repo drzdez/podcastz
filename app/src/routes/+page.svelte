@@ -692,6 +692,8 @@
       <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} onSaved={loadProject} />
       {#if estimate}
         {@const current = estimate.episodes.filter((e) => e.status === 'current').length}
+        {@const toGen = estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0)}
+        {@const allCurrent = current === estimate.episodes.length}
         <p class="audiosum">
           <strong>{current} of {estimate.episodes.length} episodes have current audio.</strong>
           {#if estimate.to_generate}To generate: {estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0)} lines,
@@ -719,12 +721,22 @@
         <div class="row">
           <button disabled={jobId !== null || issues.some((i) => i.level === 'error')}
             onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
-          <button disabled={jobId !== null || issues.some((i) => i.level === 'error')}
-            onclick={() => runJob(['build', slug!, '--yes'], `Generate audio for about $${estimate!.usd_to_generate.toFixed(2)}?`)}>Generate audio</button>
+          <button class:primary={!allCurrent} disabled={jobId !== null || issues.some((i) => i.level === 'error')}
+            onclick={() => runJob(['build', slug!, '--yes'], toGen
+              ? `Generate ${toGen} missing or changed lines for about $${estimate!.usd_to_generate.toFixed(2)}? Lines already generated are reused for free.`
+              : 'Assemble the audio from lines already generated? This costs nothing.')}>
+            {toGen ? `Generate missing lines – $${estimate.usd_to_generate.toFixed(2)}` : allCurrent ? 'Generate audio' : 'Assemble audio – free'}
+          </button>
           <button disabled={jobId !== null} onclick={() => runJob(['publish', slug!])}>Publish</button>
           <button onclick={() => openPath(projectDir + '\\audio')}>Audio folder</button>
           {#if jobId !== null}<button onclick={() => cancelJob(jobId!)}>Cancel</button>{/if}
         </div>
+        <p class="paynote">
+          {#if toGen}Generate audio pays only for the <strong>{toGen} missing or changed lines ({estimate.to_generate.toLocaleString()} characters, ${estimate.usd_to_generate.toFixed(2)})</strong>;
+            the other lines are reused from the cache for free, and the MP3s are assembled again.
+          {:else if !allCurrent}All lines are already generated: Generate audio only assembles the MP3s again, <strong>free</strong>.
+          {:else}The audio matches the scripts; generating again costs nothing (everything comes from the cache).{/if}
+        </p>
         {#if progress}<progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines}{/if}
         {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
       {:else}
@@ -834,6 +846,7 @@
   .newform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
   .newform .row { grid-column: 1 / -1; margin: 0; }
   select { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; }
+  .paynote { margin: 4px 0 10px; font-size: 13px; color: #4b5563; }
   .audiosum { margin: 10px 0 4px; }
   .st { font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
   .st.current { background: #d7efe0; color: #0a7a3d; }
