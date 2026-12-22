@@ -2,6 +2,11 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.10 – 2026-12-22
+
+- A podcast has three tabs: *Sources*, *Script and player* and *Audio*. Each shows the state of its page by color and symbol: sources waiting for approval, errors or changes in the scripts, episodes without current audio, or a green tick when nothing is needed.
+- The list of style hints from the script check is gone from the app; only errors that block the audio are shown, with links to the scripts.
+
 ## 0.1.9 – 2026-12-22
 
 - The menu and the tabs of a podcast stay visible at the top while the content scrolls, and the tabs are easier to see.

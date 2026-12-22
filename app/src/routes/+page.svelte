@@ -10,7 +10,7 @@
   import {
     cli, job, cancelJob, setWorkspace, startupProject, openSession, keyStatus, keySet, keyDelete, getSetting, setSetting,
     rememberRecent, forgetRecent, projectStamp, type RecentEntry, type RepoInfo, type ProjectStamp,
-    type WorkspaceStatus, type ProjectSummary, type Issue, type EpisodeView, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
+    type WorkspaceStatus, type ProjectSummary, type Issue, type Source, type SourceList, type EpisodeView, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
   } from '$lib/api';
   import Help from '$lib/Help.svelte';
   import Episodes from '$lib/Episodes.svelte';
@@ -22,7 +22,7 @@
   const STAGES = ['interview', 'research', 'script', 'review', 'ready'];
 
   let tab = $state<'workspace' | 'project' | 'settings' | 'help'>('workspace');
-  let projectView = $state<'overview' | 'listen'>('overview');
+  let projectView = $state<'sources' | 'listen' | 'audio'>('audio');
   let openEpisode = $state<{ episode: string } | null>(null);
   let topHeight = $state(0);
   /** Show one episode's script (from the audio table). */
@@ -101,6 +101,11 @@
     return [...out, ...gone.map((o) => ({ episode: o.episode, kind: 'removed' as const, lines: [] }))];
   }
   let issues = $state<Issue[]>([]);
+  let sourceList = $state<Source[] | null>(null);
+  async function loadSources() {
+    if (!slug || !projCwd) return;
+    try { sourceList = (await cli<SourceList>(['source', 'list', slug], projCwd)).sources; } catch { sourceList = null; }
+  }
   let estimate = $state<Estimate | null>(null);
   let estimateError = $state('');
   let requestText = $state('');
@@ -142,6 +147,7 @@
   async function loadProject() {
     if (!slug || !projCwd) return;
     const cwd = projCwd;
+    loadSources();
     try { issues = (await cli<{ issues: Issue[] }>(['check', slug], cwd)).issues; } catch { issues = []; }
     try { estimate = await cli<Estimate>(['estimate', slug], cwd); estimateError = ''; }
     catch (e) { estimate = null; estimateError = String((e as Error).message ?? e); }
@@ -235,7 +241,7 @@
         await setSetting('externalProjects', [...dirs]);
         await loadExternals();
       }
-      slug = inWorkspace?.dir ?? info.dir; tab = 'project'; projectView = 'overview';
+      slug = inWorkspace?.dir ?? info.dir; tab = 'project'; projectView = 'audio';
       notice = '';
     } catch (e) { notice = `Not a podcastz project folder (${dir}): ${(e as Error).message ?? e}`; }
   }
@@ -290,6 +296,7 @@
         if (scriptChange && !document.hasFocus()) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
       } else if (sourcesChanged) {
         reloadKey++;
+        await loadSources();
         await refresh();
       }
     } catch { /* folder gone or busy: try again on the next tick */ } finally { watching = false; }
@@ -304,16 +311,33 @@
   const checkErrors = $derived(issues.filter((i) => i.level === 'error').length);
   /** Episodes whose audio is missing or older than the script. */
   const audioToDo = $derived(estimate?.episodes.filter((e) => e.status !== 'current') ?? []);
-  async function showSection(id: string) {
-    projectView = 'overview';
-    // the sections above fill in after the view opens and push the target down: follow it until they settle
-    for (let i = 0; i < 6; i++) {
-      await new Promise((r) => setTimeout(r, i ? 200 : 0));
-      const y = window.scrollY;
-      document.getElementById(id)?.scrollIntoView();
-      if (i > 2 && y === window.scrollY) break;
-    }
+  function showView(view: typeof projectView) {
+    projectView = view;
+    window.scrollTo(0, 0);
   }
+  // state of each tab's page: a color and a symbol, with the reason in the tooltip
+  interface TabState { tone: 'ok' | 'todo' | 'bad' | 'busy' | 'none'; mark: string; tip: string }
+  const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const sourcesState = $derived.by((): TabState => {
+    if (!sourceList) return { tone: 'none', mark: '–', tip: 'The sources are not loaded' };
+    const n = (st: Source['status']) => sourceList!.filter((x) => x.status === st).length;
+    if (n('proposed')) return { tone: 'todo', mark: `● ${n('proposed')}`, tip: `${plural(n('proposed'), 'source')} to approve or reject` };
+    if (!n('approved')) return { tone: 'none', mark: '○', tip: 'No approved sources yet' };
+    return { tone: 'ok', mark: '✓', tip: `${plural(n('approved'), 'source')} approved, none waiting for you` };
+  });
+  const scriptState = $derived.by((): TabState => {
+    if (checkErrors) return { tone: 'bad', mark: `✕ ${checkErrors}`, tip: `The check found ${plural(checkErrors, 'error')}` };
+    if (scriptChange) return { tone: 'todo', mark: `● ${scriptChange.episodes.length}`, tip: `Scripts updated: ${changeSummary}` };
+    if (!project?.episodes) return { tone: 'none', mark: '○', tip: 'No scripts yet' };
+    return { tone: 'ok', mark: '✓', tip: 'The check found no errors and nothing changed since you last confirmed' };
+  });
+  const audioState = $derived.by((): TabState => {
+    if (jobId !== null) return { tone: 'busy', mark: '…', tip: 'An audio task is running' };
+    if (!estimate) return estimateError && project?.episodes ? { tone: 'bad', mark: '✕', tip: estimateError } : { tone: 'none', mark: '○', tip: 'No audio yet' };
+    if (!estimate.episodes.length) return { tone: 'none', mark: '○', tip: 'No episodes yet' };
+    if (audioToDo.length) return { tone: 'todo', mark: `⟳ ${audioToDo.length}`, tip: `${plural(audioToDo.length, 'episode')} without current audio` };
+    return { tone: 'ok', mark: '✓', tip: 'The audio of all episodes is current' };
+  });
 
   async function ask(text: string) {
     if (!text.trim() || !status) return;
@@ -524,8 +548,11 @@
   </header>
   {#if tab === 'project' && project}
     <div class="subnav">
-      <button class:active={projectView === 'overview'} aria-current={projectView === 'overview'} onclick={() => { projectView = 'overview'; window.scrollTo(0, 0); }}>Sources, check and audio</button>
-      <button class:active={projectView === 'listen'} aria-current={projectView === 'listen'} onclick={() => { projectView = 'listen'; window.scrollTo(0, 0); }}>Script and player</button>
+      {#each [['sources', 'Sources', sourcesState], ['listen', 'Script and player', scriptState], ['audio', 'Audio', audioState]] as const as [view, label, st] (view)}
+        <button class:active={projectView === view} aria-current={projectView === view} title={st.tip} onclick={() => showView(view)}>
+          {label} <span class="mark {st.tone}">{st.mark}</span>
+        </button>
+      {/each}
     </div>
   {/if}
   </div>
@@ -686,10 +713,10 @@
           <div class="line">
             {#if checkErrors}
               <span>Next step: the check found {checkErrors} {checkErrors === 1 ? 'error' : 'errors'} to fix before generating audio.</span>
-              <button class="link" onclick={() => showSection('scripts')}>Show errors</button>
+              <button class="link" onclick={() => showView('listen')}>Show errors</button>
             {:else if audioToDo.length && estimate}
               <span>Next step: when the scripts are final, generate audio for {audioToDo.length} {audioToDo.length === 1 ? 'episode' : 'episodes'} ({estimate.usd_to_generate ? `about $${estimate.usd_to_generate.toFixed(2)}` : 'free'}).</span>
-              <button class="link" onclick={() => showSection('audio')}>Go to audio</button>
+              <button class="link" onclick={() => showView('audio')}>Go to audio</button>
             {:else if estimate}
               <span>Nothing to do, the audio is current.</span>
             {/if}
@@ -707,12 +734,20 @@
         </div>
       {/if}
     {#if projectView === 'listen'}
+      {#if checkErrors}
+        <div class="errors">
+          <strong>Fix before generating audio:</strong>
+          <ul>
+            {#each issues.filter((i) => i.level === 'error') as i}
+              <li><button class="link" onclick={() => readScript(i.file.replace(/^.*[\\/]/, '').replace(/\.md$/, ''))} title="Read the script">{i.file}</button> line {i.line}: {i.message}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
       <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} open={openEpisode} />
-    {:else}
-
-      <h3>Sources</h3>
+    {:else if projectView === 'sources'}
       <Sources project={project.dir} cwd={projCwd} external={project.external} {reloadKey}
-        onAsk={(t) => ask(t)} onChanged={refresh} />
+        onAsk={(t) => ask(t)} onChanged={() => { loadSources(); refresh(); }} />
       {#if project.external}
         <p><small>This podcast belongs to another project; its AI session writes and keeps the scripts and sources.</small></p>
       {:else}
@@ -721,16 +756,11 @@
         <button onclick={() => ask(requestText)}>Leave request</button>
       </div>
       {/if}
-
-      <h3 id="scripts">Scripts</h3>
-      {#if issues.length}
-        <ul class="issues">{#each issues.slice(0, 30) as i}<li class={i.level}>{i.file}:{i.line} {i.message}</li>{/each}</ul>
-        {#if issues.length > 30}<small>… {issues.length - 30} more</small>{/if}
-      {:else}
-        <p><small>{project.episodes ? 'Check passed.' : 'No episodes yet.'}</small></p>
+    {:else}
+      {#if checkErrors}
+        <p class="error">Audio cannot be generated: the check found {plural(checkErrors, 'error')} in the scripts.
+          <button class="link" onclick={() => showView('listen')}>Show errors</button></p>
       {/if}
-
-      <h3 id="audio">Audio</h3>
       <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} onSaved={loadProject} />
       {#if estimate}
         {@const current = estimate.episodes.filter((e) => e.status === 'current').length}
@@ -761,9 +791,9 @@
         <p><small>{estimate.model}, {estimate.rate}: all lines ${estimate.usd_total.toFixed(2)} (${estimate.usd_per_hour.toFixed(2)} per audio hour).
           Generated lines are kept in the project's cache, so only new or changed lines are paid again.</small></p>
         <div class="row">
-          <button disabled={jobId !== null || issues.some((i) => i.level === 'error')}
+          <button disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
-          <button class:primary={!allCurrent} disabled={jobId !== null || issues.some((i) => i.level === 'error')}
+          <button class:primary={!allCurrent} disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['build', slug!, '--yes'], toGen
               ? `Generate ${toGen} missing or changed lines for about $${estimate!.usd_to_generate.toFixed(2)}? Lines already generated are reused for free.`
               : 'Assemble the audio from lines already generated? This costs nothing.')}>
@@ -860,8 +890,8 @@
   .stages { display: flex; gap: 4px; }
   .stages span { font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #eceef2; color: #8a90a0; }
   .stages span.done { background: #d7efe0; color: #0a7a3d; }
-  .issues li.error { color: #b42318; }
-  .issues li.warning { color: #8a6100; }
+  .errors { background: #fdeceb; border: 1px solid #f1b5af; border-left: 4px solid #b42318; border-radius: 6px; padding: 8px 12px; margin: 10px 0 14px; font-size: 14px; }
+  .errors ul { margin: 6px 0 0; padding-left: 18px; max-height: 240px; overflow-y: auto; }
   .error { color: #b42318; }
   .notice { color: #1e4fa8; }
   .key { display: grid; grid-template-columns: 110px 220px 1fr auto auto auto; gap: 8px; align-items: center; margin: 8px 0; }
@@ -902,10 +932,15 @@
   .changed .ok { margin-left: auto; padding: 3px 12px; }
   .changed ul { margin: 6px 0 4px; padding-left: 18px; max-height: 240px; overflow-y: auto; }
   .topbar { position: sticky; top: 0; z-index: 5; background: #f6f7f9; margin: 0 -20px; padding: 0 20px; box-shadow: 0 1px 4px rgba(20, 24, 33, 0.12); }
-  h3[id] { scroll-margin-top: calc(var(--top) + 8px); }
   .subnav { display: flex; gap: 8px; padding: 8px 0; }
   .subnav button { font-size: 15px; font-weight: 600; padding: 8px 18px; color: #1e4fa8; border-color: #b6cdf5; }
   .subnav button:hover { background: #eef3fc; }
+  .mark { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 700; line-height: 18px; min-width: 18px; box-sizing: border-box; padding: 0 6px; border-radius: 9px; text-align: center; }
+  .mark.ok { background: #d7efe0; color: #0a7a3d; }
+  .mark.todo { background: #fdd9a0; color: #7c2d12; }
+  .mark.bad { background: #b42318; color: white; }
+  .mark.busy { background: #cfe0ff; color: #1e4fa8; }
+  .mark.none { background: #e3e6ec; color: #4b5563; }
   .subnav button.active { background: #1e4fa8; border-color: #1e4fa8; color: white; }
   button.link { border: none; background: none; padding: 0 4px; color: #1e4fa8; text-decoration: underline; }
   .banner { display: flex; gap: 10px; align-items: center; background: #e8f0fe; border: 1px solid #b6cdf5; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
