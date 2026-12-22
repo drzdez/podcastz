@@ -829,14 +829,6 @@
           {:else if current < estimate.episodes.length}Nothing to pay: Generate audio only assembles the MP3s from lines already generated.
           {:else}Nothing to generate.{/if}
         </p>
-        {#if jobId !== null}
-          <div class="row"><button onclick={() => cancelJob(jobId!)}>Cancel</button>
-            {#if progress}<span><progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines} {jobStep}</span>
-            {:else}<span>{jobStep || 'Working…'}</span>{/if}</div>
-        {:else if work.length > 1}
-          <div class="row"><button class="primary" disabled={checkErrors > 0} onclick={doEverything}>Do everything – {workUsd ? price(workUsd) : 'free'}</button>
-            <small>{work.join(', ')}</small></div>
-        {/if}
         <table>
           <thead><tr><th>Episode</th><th>Audio</th><th>Lines to generate</th><th>Price</th><th>Length</th></tr></thead>
           <tbody>
@@ -855,37 +847,43 @@
         </table>
         <p><small>{estimate.model}, {estimate.rate}: all lines ${estimate.usd_total.toFixed(2)} (${estimate.usd_per_hour.toFixed(2)} per audio hour).
           Generated lines are kept in the project's cache, so only new or changed lines are paid again.</small></p>
-        <div class="row">
-          <button disabled={jobId !== null || checkErrors > 0}
-            onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
+        <h3>What the audio needs</h3>
+        <div class="steps">
           <button class:primary={!allCurrent && work.length < 2} disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['build', slug!, '--yes'], toGen
               ? `Generate ${toGen} missing or changed lines for about $${estimate!.usd_to_generate.toFixed(2)}? Lines already generated are reused for free.`
               : 'Assemble the audio from lines already generated? This costs nothing.')}>
-            {toGen ? `Generate missing lines – $${estimate.usd_to_generate.toFixed(2)}` : allCurrent ? 'Generate audio' : 'Assemble audio – free'}
+            {toGen ? `Generate missing lines – ${price(estimate.usd_to_generate)}` : 'Assemble audio – free'}
           </button>
-          <button disabled={jobId !== null} onclick={() => runJob(['publish', slug!])}>Publish</button>
-          <button onclick={() => openPath(projectDir + '\\audio')}>Audio folder</button>
-        </div>
-        <p class="paynote">
-          {#if toGen}Generate audio pays only for the <strong>{toGen} missing or changed lines ({estimate.to_generate.toLocaleString()} characters, ${estimate.usd_to_generate.toFixed(2)})</strong>;
-            the other lines are reused from the cache for free, and the MP3s are assembled again.
-          {:else if !allCurrent}All lines are already generated: Generate audio only assembles the MP3s again, <strong>free</strong>.
-          {:else}The audio matches the scripts; generating again costs nothing (everything comes from the cache).{/if}
-        </p>
-        <h3>Check of the recordings</h3>
-        <p class="paynote">The voice sometimes leaves out a sentence. The check transcribes the recordings on this computer and compares them with the script;
-          it is free and nothing is sent anywhere. Newly generated lines are then checked automatically.
-          {#if !estimate.check_ready}The first check downloads a speech recognition model ({Math.round(estimate.check_download / 1e6)} MB, once).{/if}</p>
-        <p>
-          {#if faulty}<strong class="error">{plural(faulty, 'line')} with missing words</strong>, marked red in the scripts.{/if}
-          {#if unchecked}{plural(unchecked, 'line')} not checked yet.{:else if !faulty}All generated lines are complete.{/if}
-        </p>
-        <div class="row">
+          <span>{#if toGen}<strong>{plural(toGen, 'missing or changed line')}</strong> ({estimate.to_generate.toLocaleString()} characters). The other lines are reused for free and the episodes are assembled again.
+            {:else if !allCurrent}<strong>{plural(audioToDo.length, 'episode')} to assemble</strong> from lines already generated.
+            {:else}✓ The audio matches the scripts.{/if}</span>
+
+          <button class:primary={faulty > 0 && work.length < 2} disabled={jobId !== null || checkErrors > 0 || !faulty} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
+            `Make new recordings of ${plural(faulty, 'line')} for ${price(usdFaulty)}?`)}>Generate faulty lines again{faulty ? ` – ${price(usdFaulty)}` : ''}</button>
+          <span>{#if faulty}<strong class="error">{plural(faulty, 'line')} with missing words</strong>, marked red in the scripts: the voice left out a sentence.
+            {:else if unchecked}No faulty lines known; some are not checked yet.
+            {:else}✓ No words are missing in the recordings.{/if}</span>
+
           <button disabled={jobId !== null || !unchecked} onclick={() => runJob(['verify', slug!, '--yes'], estimate!.check_ready ? undefined
             : `Download the speech recognition model (${Math.round(estimate!.check_download / 1e6)} MB) and check the recordings?`)}>Check recordings – free</button>
-          {#if faulty}<button class:primary={work.length < 2} disabled={jobId !== null || checkErrors > 0} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
-            `Make new recordings of ${plural(faulty, 'line')} for ${price(usdFaulty)}?`)}>Generate {plural(faulty, 'faulty line')} again – {price(usdFaulty)}</button>{/if}
+          <span>{#if unchecked}<strong>{plural(unchecked, 'line')} not checked yet</strong> for missing words.{:else}✓ All generated lines are checked.{/if}
+            The check runs on this computer and sends nothing anywhere; new lines are checked automatically.
+            {#if !estimate.check_ready}The first check downloads a speech recognition model ({Math.round(estimate.check_download / 1e6)} MB, once).{/if}</span>
+        </div>
+        {#if jobId !== null}
+          <div class="row all"><button onclick={() => cancelJob(jobId!)}>Cancel</button>
+            {#if progress}<span><progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines} {jobStep}</span>
+            {:else}<span>{jobStep || 'Working…'}</span>{/if}</div>
+        {:else if work.length > 1}
+          <div class="row all"><button class="primary" disabled={checkErrors > 0} onclick={doEverything}>Do everything – {workUsd ? price(workUsd) : 'free'}</button>
+            <span>All of the above in one go.</span></div>
+        {/if}
+        <div class="row">
+          <button disabled={jobId !== null || checkErrors > 0}
+            onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
+          <button disabled={jobId !== null} onclick={() => runJob(['publish', slug!])}>Publish</button>
+          <button onclick={() => openPath(projectDir + '\\audio')}>Audio folder</button>
         </div>
         {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
       {:else}
@@ -995,7 +993,9 @@
   .newform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
   .newform .row { grid-column: 1 / -1; margin: 0; }
   select { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; }
-  .paynote { margin: 4px 0 10px; font-size: 13px; color: #4b5563; }
+  .steps { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; font-size: 13px; color: #4b5563; }
+  .steps button { width: 100%; }
+  .all { margin: 12px 0 18px; padding-top: 12px; border-top: 1px solid #d5dae3; font-size: 13px; color: #4b5563; }
   .audiosum { margin: 10px 0 4px; }
   .st { font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
   .st.current { background: #d7efe0; color: #0a7a3d; }
