@@ -24,7 +24,7 @@ If a `CLAUDE.local.md` exists next to this file, read it too: it holds the maint
 
 1. `node scripts/bump-version.mjs X.Y.Z` (app, Rust, Tauri config and the Python CLI get one version; the plugin keeps its own).
 2. Add `## X.Y.Z – YYYY-MM-DD` with the release notes to `CHANGELOG.md` (the app shows it; it becomes the GitHub Release body).
-3. Commit, tag `vX.Y.Z`, push the tag. `.github/workflows/release.yml` checks the versions, creates a draft release, builds Windows (`.msi` and `-setup.exe`, per-machine, `app/src-tauri/windows/main.wxs`), Linux and macOS with the frozen CLI bundled (`core/packaging/`, `app/src-tauri/tauri.release.conf.json`), and publishes the release only when every build succeeded.
+3. Commit, tag `vX.Y.Z`, push the tag. `.github/workflows/release.yml` checks the versions, creates a draft release, builds Windows (`.msi` and `-setup.exe`, per-machine, `app/src-tauri/windows/main.wxs`), Linux and macOS with the frozen CLI bundled (`core/packaging/`, `app/src-tauri/tauri.release.conf.json`), and publishes the release when the Windows and Linux builds succeeded. macOS installers join the release when GitHub has a runner (`rerun-macos.yml` retries cancelled jobs).
 - Installers are not code-signed; updater artifacts are signed with the minisign key from the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (public key in `tauri.conf.json`). The private key and its password never go into the repository.
 
 ## Data boundary (binding)

@@ -1,0 +1,82 @@
+name: Build app
+
+# One platform's installers for a release, called by release.yml: freezes the Python CLI, builds the
+# Tauri app and uploads the installers and updater artifacts into the release. latest.json is merged,
+# so a platform can be added to a release that is already published.
+on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: true
+      args:
+        type: string
+        default: ""
+      pyarch:
+        type: string
+        default: x64
+      release_id:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: inputs.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
+
+      # The CLI sidecar: a PyInstaller one-folder build (starts in ~0.2 s; one-file needs ~0.9 s per
+      # call, and the app calls the CLI every few seconds). x64 Python on the arm64 macOS runner
+      # runs under Rosetta and yields an x86_64 build for the Intel app.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ inputs.pyarch }}
+      - name: Build the CLI sidecar
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip pyinstaller ./core
+          pyinstaller --noconfirm --onedir --name podcastz-cli --collect-data podcastz \
+            --collect-submodules keyring --copy-metadata keyring \
+            --distpath app/src-tauri/sidecar --workpath build/pyi --specpath build/pyi \
+            core/packaging/podcastz_cli.py
+          app/src-tauri/sidecar/podcastz-cli/podcastz-cli --version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - run: npm ci
+        working-directory: app
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater artifacts and latest.json used by the in-app update check.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          releaseId: ${{ inputs.release_id }}
+          tagName: ${{ github.ref_name }}
+          releaseDraft: true
+          args: --config src-tauri/tauri.release.conf.json ${{ inputs.args }}

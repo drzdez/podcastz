@@ -2,6 +2,12 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.12 – 2026-12-22
+
+- Check of the recordings: a sentence that appears in several episodes is now checked in each of them. Until now such lines stayed among those waiting for the check.
+- Check of the recordings: a designation such as M134, spoken correctly but transcribed with digits, is no longer reported as missing words.
+- Updates: new versions no longer wait for the macOS installers, which follow when they are ready. Until then *Check now* on a Mac says that the installer is not ready yet.
+
 ## 0.1.11 – 2026-12-22
 
 - Audio: *Check recordings* finds lines in which the voice left out words, usually the last sentence. It transcribes the recordings on your computer and compares them with the script; it is free and nothing is sent anywhere. It needs a full build of ffmpeg 8 or newer and downloads a speech recognition model once (574 MB). Newly generated lines are then checked automatically.

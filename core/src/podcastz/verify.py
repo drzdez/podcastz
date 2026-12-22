@@ -140,7 +140,7 @@ def missing_words(text, heard):
         while k < len(path) and path[k][0] == 'd':
             k += 1
         around = [b[p[2]] for p in path[max(0, start - 2):start] + path[k:k + 2] if p[0] != 'd']
-        need = NUMBER_RUN if any(w.isdigit() for w in around) else MIN_RUN
+        need = NUMBER_RUN if any(w.isdigit() or sum(c.isdigit() for c in w) > 1 for w in around) else MIN_RUN
         if k - start >= need and k - start > best[1] - best[0]:
             best = (path[start][1], path[start][1] + k - start)
     if best == (0, 0):
@@ -164,11 +164,12 @@ class Results:
 
     @staticmethod
     def key(segment):
-        return os.path.basename(segment)[:-4]
+        # the same line in two episodes is two recordings with the same file name
+        return os.path.basename(os.path.dirname(segment)) + '/' + os.path.basename(segment)[:-4]
 
     def get(self, segment):
         """{'missing': phrase or '', 'heard': transcript}, or None when the segment is not checked."""
-        r = self.data.get(self.key(segment))
+        r = self.data.get(self.key(segment)) or self.data.get(os.path.basename(segment)[:-4])  # 0.1.11 had no episode
         return r if r and done(segment) and r.get('stamp') == _stamp(segment) else None
 
     def check(self, segment, text, language):

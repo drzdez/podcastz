@@ -38,11 +38,25 @@ def project(tmp_path, monkeypatch):
     ('Who answers the question?', 'Who answers a question', ''),
     ('A resolver asks.', 'The resolve asks', ''),
     ('It was in eighteen hundred and ninety five.', 'It was in 1895.', ''),
+    ('It is an em one hundred thirty four gun.', 'It is an M134 gun.', ''),
     ('Příliš žluťoučký kůň. Úpěl ďábelské ódy.', 'Příliš žluťoučký kůň.', 'Úpěl ďábelské ódy'),
     ('Thank you.', '', 'Thank you.'),
 ])
 def test_missing_words(text, heard, missing):
     assert missing_words(text, heard) == missing
+
+
+def test_same_line_in_two_episodes_is_two_recordings(project, monkeypatch):
+    monkeypatch.setattr(verify, 'transcribe', lambda seg, lang: 'Thank you.')
+    results, segments = Results(project), []
+    for n, episode in enumerate(('01-dns', '02-http'), 1):
+        seg = project.path('cache', 'tts', episode, 'same.mp3')
+        os.makedirs(os.path.dirname(seg), exist_ok=True)
+        with open(seg, 'wb') as f:
+            f.write(b'x' * 1000 * (n + 1))
+        results.check(seg, 'Thank you.', 'en')
+        segments.append(seg)
+    assert all(results.get(seg) for seg in segments)
 
 
 def test_verify_marks_faulty_lines_once(project, monkeypatch, capsys):

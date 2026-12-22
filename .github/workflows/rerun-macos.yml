@@ -1,0 +1,28 @@
+name: Rerun macOS builds
+
+# GitHub cancels a job that gets no runner within about 15 minutes, which happens to macOS builds when
+# capacity is short. Runs the cancelled jobs of a release again, up to 10 attempts. A build that really
+# failed is not repeated, and neither is a run that somebody cancelled.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 10
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          failed=$(gh run view "$RUN" -R "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.conclusion == "failure")] | length')
+          cancelled=$(gh run view "$RUN" -R "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.conclusion == "cancelled")] | length')
+          echo "failed: $failed, cancelled: $cancelled"
+          if [ "$failed" = 0 ] && [ "$cancelled" != 0 ]; then
+            gh run rerun "$RUN" --failed -R "$GITHUB_REPOSITORY"
+          fi

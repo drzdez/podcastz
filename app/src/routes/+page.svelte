@@ -454,6 +454,7 @@
       const msg = String(e);
       if (manual) updateMsg = /404|Not Found|valid release JSON/i.test(msg)
         ? 'No release with automatic updates has been published yet.'
+        : /platform/i.test(msg) ? 'A newer version is out, but its installer for this system is not ready yet. Try again later.'
         : `Cannot check for updates: ${msg}`;
     } finally {
       checking = false;
