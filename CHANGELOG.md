@@ -2,6 +2,10 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.8 – 2026-12-22
+
+- Audio: the episode names in the table are links; a click opens the script of that episode.
+
 ## 0.1.7 – 2026-12-21
 
 - Audio: the button says what generating costs: *Generate missing lines – $X* when lines are missing or changed, *Assemble audio – free* when every line is already generated; a note below it explains that only the missing or changed lines are paid and the rest comes from the cache for free.

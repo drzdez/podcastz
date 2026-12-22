@@ -23,6 +23,12 @@
 
   let tab = $state<'workspace' | 'project' | 'settings' | 'help'>('workspace');
   let projectView = $state<'overview' | 'listen'>('overview');
+  let openEpisode = $state<string | null>(null);
+  /** Show one episode's script (from the audio table). */
+  function readScript(episode: string) {
+    openEpisode = episode; projectView = 'listen';
+    window.scrollTo(0, 0);
+  }
 
   // updates and release notes (devstackz ADR 0002 and the release-notes requirement)
   let appVersion = $state('');
@@ -665,7 +671,7 @@
         <button class:active={projectView === 'listen'} onclick={() => (projectView = 'listen')}>Script and player</button>
       </div>
     {#if projectView === 'listen'}
-      <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} />
+      <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} open={openEpisode} />
     {:else}
 
       <h3>Sources</h3>
@@ -706,7 +712,7 @@
           <tbody>
             {#each estimate.episodes as e}
               <tr class="st-{e.status}">
-                <td>{e.episode}</td>
+                <td><button class="link" onclick={() => readScript(e.episode)} title="Read the script">{e.episode}</button></td>
                 <td><span class="st {e.status}">{{ current: '✓ current', regenerate: '⟳ regenerate changed lines', mix: '⟳ assemble again (free)', none: '○ not generated' }[e.status]}</span></td>
                 <td>{e.lines_to_generate ? `${e.lines_to_generate} of ${e.lines}` : `0 of ${e.lines}`}
                   <br /><small>{e.to_generate ? `${e.to_generate.toLocaleString()} of ${e.chars.toLocaleString()} characters` : `${e.chars.toLocaleString()} characters, all generated`}</small></td>

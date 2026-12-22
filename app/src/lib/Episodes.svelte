@@ -4,11 +4,11 @@
   import { cli, audioUrl, type EpisodeView, type EpisodeLine } from './api';
 
   interface Props {
-    workspace: string; slug: string; reloadKey?: number;
+    workspace: string; slug: string; reloadKey?: number; /** Episode to show first. */ open?: string | null;
     /** Replicas (by index) that are new or reworded since the script was last confirmed, per episode. */
     changedLines?: Record<string, number[]>;
   }
-  let { workspace, slug, reloadKey = 0, changedLines = {} }: Props = $props();
+  let { workspace, slug, reloadKey = 0, open = null, changedLines = {} }: Props = $props();
 
   let episodes = $state<EpisodeView[]>([]);
   let selected = $state<string | null>(null);
@@ -55,7 +55,7 @@
     try {
       episodes = (await cli<{ episodes: EpisodeView[] }>(['episodes', slug], workspace)).episodes;
       error = '';
-      if (!episodes.some((e) => e.episode === selected)) await select(episodes[0]?.episode ?? null);
+      if (!episodes.some((e) => e.episode === selected)) await select((episodes.find((e) => e.episode === open) ?? episodes[0])?.episode ?? null);
     } catch (e) { error = String((e as Error).message ?? e); }
   }
 

@@ -51,7 +51,8 @@ Versions as the reference project: AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Med
 3. **Player and tree** (the main screen):
    - top: bookmark tabs (scrollable), *+* adds a bookmark here (choose: start of chapter, start of replica, exact time);
    - middle: the tree, chapters collapsible, replicas with speaker; current replica highlighted and followed (toggle);
-   - bottom: player bar: play/pause, −15/+30 s, previous/next chapter, seek bar with chapter marks, speed 0.8–2×, sleep timer.
+   - bottom: player bar: play/pause, −15/+30 s, previous/next chapter, seek bar with chapter marks, speed 0.8–2×, sleep timer;
+   - episode position "Episode X of Y" (place in the podcast's display order, not the number `NN`) and below the controls two buttons *Previous episode* and *Next episode*, each with the target episode's title (two lines, shortened); on the first or last episode only one button is shown. Jumping saves the position of the episode being left, starts the target from its saved position and switches the title, description and length on the screen.
 4. **Bookmarks** (all bookmarks across podcasts, rename, delete, sort).
 5. **Settings**: library volume and free space, after the episode ends (next / stop / repeat), follow text, skip lengths, update check (on/off, check now), about and release notes.
 
