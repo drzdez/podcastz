@@ -2,6 +2,12 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.9 – 2026-12-22
+
+- The menu and the tabs of a podcast stay visible at the top while the content scrolls, and the tabs are easier to see.
+- Script and player: the list of episodes scrolls on its own and the open episode is always at its top; choosing an episode starts its text from the beginning.
+- The message about changed scripts is two lines: what changed and what to do next (fix errors, generate audio with the price, or nothing). *Details* lists the episodes with links to their scripts. Renumbered episodes are recognised, and notes next to the scripts no longer trigger the message.
+
 ## 0.1.8 – 2026-12-22
 
 - Audio: the episode names in the table are links; a click opens the script of that episode.

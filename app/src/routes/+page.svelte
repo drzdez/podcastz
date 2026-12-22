@@ -23,10 +23,11 @@
 
   let tab = $state<'workspace' | 'project' | 'settings' | 'help'>('workspace');
   let projectView = $state<'overview' | 'listen'>('overview');
-  let openEpisode = $state<string | null>(null);
+  let openEpisode = $state<{ episode: string } | null>(null);
+  let topHeight = $state(0);
   /** Show one episode's script (from the audio table). */
   function readScript(episode: string) {
-    openEpisode = episode; projectView = 'listen';
+    openEpisode = { episode }; projectView = 'listen';
     window.scrollTo(0, 0);
   }
 
@@ -62,22 +63,42 @@
   let newSpeakers = $state('MODERATOR, GUEST');
   let languages = $state<{ code: string; name: string }[]>([]);
   // scripts changed on disk (by the AI session or an editor) since the project was loaded
-  let scriptChange = $state<{ changed: string[]; added: string[]; removed: string[]; at: number } | null>(null);
+  interface EpisodeChange { episode: string; kind: 'changed' | 'new' | 'renumbered' | 'removed'; from?: string; lines: number[] }
+  let scriptChange = $state<{ episodes: EpisodeChange[]; at: number } | null>(null);
+  let changeDetails = $state(false);
   let reloadKey = $state(0);
   let stamp: ProjectStamp | null = null;
   let stampDir = '';
-  // replicas as last confirmed by the user (episode → "SPEAKER\0text"), to mark new and reworded ones
-  let confirmed: Record<string, Set<string>> = {};
+  // episodes as last confirmed by the user; the notice shows the net difference against them
+  let confirmed: EpisodeView[] = [];
   let latest: EpisodeView[] = [];
-  let changedLines = $state<Record<string, number[]>>({});
-  const lineKey = (l: { speaker: string; text: string }) => `${l.speaker}\u0000${l.text}`;
-  const asConfirmed = (eps: EpisodeView[]) => Object.fromEntries(eps.map((e) => [e.episode, new Set(e.lines.map(lineKey))]));
+  const changedLines = $derived(Object.fromEntries((scriptChange?.episodes ?? []).filter((c) => c.lines.length).map((c) => [c.episode, c.lines])));
   async function episodesOf(dir: string, cwd: string) {
     try { return (await cli<{ episodes: EpisodeView[] }>(['episodes', dir], cwd)).episodes; } catch { return null; }
   }
   function confirmChange() {
-    scriptChange = null; changedLines = {};
-    confirmed = asConfirmed(latest);
+    scriptChange = null; changeDetails = false;
+    confirmed = latest;
+  }
+  const lineKey = (l: { speaker: string; text: string }) => `${l.speaker}\u0000${l.text}`;
+  const content = (e: EpisodeView) => JSON.stringify([e.title, e.chapters.map((c) => [c.title, c.first_line]), e.lines.map(lineKey)]);
+  const nameOf = (episode: string) => episode.replace(/^\d+-/, '');
+  /** What differs from the confirmed scripts: a new number with the same name is the same episode, renumbered. */
+  function changesSince(old: EpisodeView[], now: EpisodeView[]): EpisodeChange[] {
+    const gone = old.filter((o) => !now.some((e) => e.episode === o.episode));
+    const out: EpisodeChange[] = [];
+    for (const e of now) {
+      const same = old.find((o) => o.episode === e.episode);
+      const moved = same ? undefined : gone.find((o) => nameOf(o.episode) === nameOf(e.episode));
+      if (moved) gone.splice(gone.indexOf(moved), 1);
+      const base = same ?? moved;
+      const known = new Set(base?.lines.map(lineKey));
+      const lines = e.lines.filter((l) => !known.has(lineKey(l))).map((l) => l.index);
+      if (!base) out.push({ episode: e.episode, kind: 'new', lines });
+      else if (moved) out.push({ episode: e.episode, kind: 'renumbered', from: moved.episode, lines });
+      else if (content(base) !== content(e)) out.push({ episode: e.episode, kind: 'changed', lines });
+    }
+    return [...out, ...gone.map((o) => ({ episode: o.episode, kind: 'removed' as const, lines: [] }))];
   }
   let issues = $state<Issue[]>([]);
   let estimate = $state<Estimate | null>(null);
@@ -248,34 +269,25 @@
     try {
       const next = await projectStamp(dir);
       if (stampDir !== dir || !stamp) {
-        stamp = next; stampDir = dir; scriptChange = null; changedLines = {};
+        stamp = next; stampDir = dir; scriptChange = null; changeDetails = false;
         latest = (await episodesOf(dir, projCwd)) ?? [];
-        confirmed = asConfirmed(latest);
+        confirmed = latest;
         return;
       }
       const before = stamp.scripts, now = next.scripts;
-      const changed = Object.keys(now).filter((f) => before[f] && (before[f][0] !== now[f][0] || before[f][1] !== now[f][1]));
-      const added = Object.keys(now).filter((f) => !before[f]);
-      const removed = Object.keys(before).filter((f) => !now[f]);
+      const scriptsChanged = Object.keys({ ...before, ...now }).some((f) => before[f]?.[0] !== now[f]?.[0] || before[f]?.[1] !== now[f]?.[1]);
       const sourcesChanged = next.sources !== stamp.sources;
       stamp = next;
-      if (changed.length || added.length || removed.length) {
-        const merge = (a: string[] = [], b: string[]) => [...new Set([...a, ...b])].sort();
-        scriptChange = {
-          changed: merge(scriptChange?.changed, changed), added: merge(scriptChange?.added, added),
-          removed: merge(scriptChange?.removed, removed), at: Date.now(),
-        };
+      if (scriptsChanged) {
         const eps = await episodesOf(dir, projCwd);
         if (eps) {
           latest = eps;
-          changedLines = Object.fromEntries(eps.map((e) => {
-            const known = confirmed[e.episode];
-            return [e.episode, e.lines.filter((l) => !known?.has(lineKey(l))).map((l) => l.index)];
-          }).filter(([, idx]) => (idx as number[]).length));
+          const episodes = changesSince(confirmed, eps);
+          scriptChange = episodes.length ? { episodes, at: Date.now() } : null;
         }
         reloadKey++;
         await loadProject();
-        if (!document.hasFocus()) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
+        if (scriptChange && !document.hasFocus()) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
       } else if (sourcesChanged) {
         reloadKey++;
         await refresh();
@@ -283,12 +295,25 @@
     } catch { /* folder gone or busy: try again on the next tick */ } finally { watching = false; }
   }
 
-  /** What the change means for the audio: characters of the changed episodes not generated yet. */
-  const staleAudio = $derived.by(() => {
-    if (!scriptChange || !estimate) return [];
-    const names = new Set([...scriptChange.changed, ...scriptChange.added].map((f) => f.replace(/\.md$/, '')));
-    return estimate.episodes.filter((e) => names.has(e.episode) && e.status === 'regenerate');
+  /** The notice in one sentence, e.g. "2 episodes changed, 1 new". */
+  const changeSummary = $derived.by(() => {
+    const n = (k: EpisodeChange['kind']) => scriptChange?.episodes.filter((c) => c.kind === k).length ?? 0;
+    const parts = (['changed', 'new', 'renumbered', 'removed'] as const).filter(n).map((k) => `${n(k)} ${k}`);
+    return parts.join(', ');
   });
+  const checkErrors = $derived(issues.filter((i) => i.level === 'error').length);
+  /** Episodes whose audio is missing or older than the script. */
+  const audioToDo = $derived(estimate?.episodes.filter((e) => e.status !== 'current') ?? []);
+  async function showSection(id: string) {
+    projectView = 'overview';
+    // the sections above fill in after the view opens and push the target down: follow it until they settle
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, i ? 200 : 0));
+      const y = window.scrollY;
+      document.getElementById(id)?.scrollIntoView();
+      if (i > 2 && y === window.scrollY) break;
+    }
+  }
 
   async function ask(text: string) {
     if (!text.trim() || !status) return;
@@ -458,7 +483,8 @@
   });
 </script>
 
-<main>
+<main style="--top: {topHeight}px">
+  <div class="topbar" bind:offsetHeight={topHeight}>
   <header>
     <h1>podcastz</h1>
     <nav>
@@ -496,6 +522,13 @@
       </div>
     {/if}
   </header>
+  {#if tab === 'project' && project}
+    <div class="subnav">
+      <button class:active={projectView === 'overview'} aria-current={projectView === 'overview'} onclick={() => { projectView = 'overview'; window.scrollTo(0, 0); }}>Sources, check and audio</button>
+      <button class:active={projectView === 'listen'} aria-current={projectView === 'listen'} onclick={() => { projectView = 'listen'; window.scrollTo(0, 0); }}>Script and player</button>
+    </div>
+  {/if}
+  </div>
 
   {#if available}
     <div class="banner">
@@ -644,32 +677,35 @@
       <p><small>{project.state.stage}: {project.state.message ?? ''}</small>
         <button onclick={() => openPath(projectDir)}>Open folder</button></p>
       {#if scriptChange}
-        <div class="changed" role="alert">
-          <div class="icon">⚠</div>
-          <div class="body">
-            <strong>The script changed</strong> <small>at {new Date(scriptChange.at).toLocaleTimeString()}; the check, price and player below are already reloaded.</small>
-            <ul>
-              {#each scriptChange.changed as f}<li>changed <code>{f}</code>{#if changedLines[f.replace(/\.md$/, '')]?.length}{' – '}{changedLines[f.replace(/\.md$/, '')].length} new or reworded replicas, highlighted in the script{/if}</li>{/each}
-              {#each scriptChange.added as f}<li>new <code>{f}</code></li>{/each}
-              {#each scriptChange.removed as f}<li>removed <code>{f}</code></li>{/each}
-            </ul>
-            {#if staleAudio.length}
-              <p><strong>The audio is older than the script:</strong>
-                {#each staleAudio as e, i}{i ? ', ' : ''}{e.episode} ({e.to_generate} characters not generated){/each}.
-                Generate audio again when the script is final; only changed lines cost money.</p>
+        <div class="changed" role="status">
+          <div class="line">
+            <span><strong>Scripts updated:</strong> {changeSummary}.</span>
+            <button class="link" aria-expanded={changeDetails} onclick={() => (changeDetails = !changeDetails)}>{changeDetails ? 'Hide details' : 'Details'}</button>
+            <button class="ok" onclick={confirmChange} title="Hide this message and the green highlights in the scripts">Got it</button>
+          </div>
+          <div class="line">
+            {#if checkErrors}
+              <span>Next step: the check found {checkErrors} {checkErrors === 1 ? 'error' : 'errors'} to fix before generating audio.</span>
+              <button class="link" onclick={() => showSection('scripts')}>Show errors</button>
+            {:else if audioToDo.length && estimate}
+              <span>Next step: when the scripts are final, generate audio for {audioToDo.length} {audioToDo.length === 1 ? 'episode' : 'episodes'} ({estimate.usd_to_generate ? `about $${estimate.usd_to_generate.toFixed(2)}` : 'free'}).</span>
+              <button class="link" onclick={() => showSection('audio')}>Go to audio</button>
+            {:else if estimate}
+              <span>Nothing to do, the audio is current.</span>
             {/if}
-            {#if issues.some((i) => i.level === 'error')}<p><strong>The check found errors</strong> in the new script (see Scripts).</p>{/if}
           </div>
-          <div class="buttons">
-            <button onclick={() => (projectView = 'listen')}>Read the script</button>
-            <button onclick={confirmChange} title="Hide this notice and the highlights">OK</button>
-          </div>
+          {#if changeDetails}
+            <ul>
+              {#each scriptChange.episodes as c (c.episode)}
+                <li>
+                  {#if c.kind === 'removed'}{c.episode}{:else}<button class="link" onclick={() => readScript(c.episode)} title="Read the script">{c.episode}</button>{/if}
+                  <small>{c.kind === 'renumbered' ? `renumbered, was ${c.from}` : c.kind}{c.kind === 'new' || c.kind === 'removed' ? '' : c.lines.length ? `, ${c.lines.length} new or reworded lines` : c.kind === 'changed' ? ', only headings, order or removed lines' : ', same text'}</small>
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </div>
       {/if}
-      <div class="subnav">
-        <button class:active={projectView === 'overview'} onclick={() => (projectView = 'overview')}>Sources, check and audio</button>
-        <button class:active={projectView === 'listen'} onclick={() => (projectView = 'listen')}>Script and player</button>
-      </div>
     {#if projectView === 'listen'}
       <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} open={openEpisode} />
     {:else}
@@ -686,7 +722,7 @@
       </div>
       {/if}
 
-      <h3>Scripts</h3>
+      <h3 id="scripts">Scripts</h3>
       {#if issues.length}
         <ul class="issues">{#each issues.slice(0, 30) as i}<li class={i.level}>{i.file}:{i.line} {i.message}</li>{/each}</ul>
         {#if issues.length > 30}<small>… {issues.length - 30} more</small>{/if}
@@ -694,7 +730,7 @@
         <p><small>{project.episodes ? 'Check passed.' : 'No episodes yet.'}</small></p>
       {/if}
 
-      <h3>Audio</h3>
+      <h3 id="audio">Audio</h3>
       <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} onSaved={loadProject} />
       {#if estimate}
         {@const current = estimate.episodes.filter((e) => e.status === 'current').length}
@@ -809,7 +845,7 @@
   header { display: flex; align-items: center; gap: 20px; border-bottom: 1px solid #d9dde5; padding: 10px 0; }
   h1 { font-size: 20px; margin: 0; }
   nav button { background: none; border: none; padding: 6px 10px; cursor: pointer; border-radius: 6px; }
-  nav button.active { background: #e3e8f2; font-weight: 600; }
+  nav button.active { background: #dbe7fd; color: #1e4fa8; font-weight: 700; }
   .session { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 14px; color: #6b7280; }
   .session.alive { color: #0a7a3d; }
   section { max-width: 1100px; }
@@ -861,16 +897,16 @@
   .st.none { background: #eceef2; color: #4b5563; }
   tr.st-regenerate td:first-child { border-left: 3px solid #f59e0b; }
   .dot { color: #c2410c; margin-left: 4px; font-size: 12px; }
-  .changed { display: flex; gap: 14px; align-items: flex-start; background: #fff4e5; border: 2px solid #f59e0b; border-radius: 10px; padding: 12px 16px; margin: 10px 0 14px; box-shadow: 0 2px 10px rgba(245, 158, 11, 0.25); }
-  .changed .icon { font-size: 28px; line-height: 1; color: #c2410c; }
-  .changed .body { flex: 1; }
-  .changed strong { color: #9a3412; }
-  .changed ul { margin: 6px 0; padding-left: 18px; }
-  .changed p { margin: 6px 0 0; }
-  .changed .buttons { display: flex; flex-direction: column; gap: 6px; }
-  .subnav { display: flex; gap: 6px; margin: 8px 0 14px; border-bottom: 1px solid #d9dde5; }
-  .subnav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
-  .subnav button.active { border-bottom-color: #1e4fa8; font-weight: 600; }
+  .changed { background: #fff8ec; border: 1px solid #f0c57a; border-left: 4px solid #f59e0b; border-radius: 6px; padding: 6px 12px; margin: 10px 0 14px; font-size: 14px; }
+  .changed .line { display: flex; gap: 8px; align-items: center; min-height: 26px; }
+  .changed .ok { margin-left: auto; padding: 3px 12px; }
+  .changed ul { margin: 6px 0 4px; padding-left: 18px; max-height: 240px; overflow-y: auto; }
+  .topbar { position: sticky; top: 0; z-index: 5; background: #f6f7f9; margin: 0 -20px; padding: 0 20px; box-shadow: 0 1px 4px rgba(20, 24, 33, 0.12); }
+  h3[id] { scroll-margin-top: calc(var(--top) + 8px); }
+  .subnav { display: flex; gap: 8px; padding: 8px 0; }
+  .subnav button { font-size: 15px; font-weight: 600; padding: 8px 18px; color: #1e4fa8; border-color: #b6cdf5; }
+  .subnav button:hover { background: #eef3fc; }
+  .subnav button.active { background: #1e4fa8; border-color: #1e4fa8; color: white; }
   button.link { border: none; background: none; padding: 0 4px; color: #1e4fa8; text-decoration: underline; }
   .banner { display: flex; gap: 10px; align-items: center; background: #e8f0fe; border: 1px solid #b6cdf5; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
   .banner > div { flex: 1; }

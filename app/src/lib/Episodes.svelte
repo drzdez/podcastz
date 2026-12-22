@@ -1,10 +1,11 @@
 <script lang="ts">
   // Read an episode's script by chapter and listen to it: the player jumps to chapters and replicas
   // and highlights the replica being spoken, using the timing manifest the build writes next to the MP3.
+  import { untrack } from 'svelte';
   import { cli, audioUrl, type EpisodeView, type EpisodeLine } from './api';
 
   interface Props {
-    workspace: string; slug: string; reloadKey?: number; /** Episode to show first. */ open?: string | null;
+    workspace: string; slug: string; reloadKey?: number; /** Episode to show first. */ open?: { episode: string } | null;
     /** Replicas (by index) that are new or reworded since the script was last confirmed, per episode. */
     changedLines?: Record<string, number[]>;
   }
@@ -15,6 +16,8 @@
   let error = $state('');
   let src = $state('');
   let audio = $state<HTMLAudioElement | null>(null);
+  let layout = $state<HTMLElement | null>(null);
+  let list = $state<HTMLElement | null>(null);
   let time = $state(0);
   let duration = $state(0);
   let paused = $state(true);
@@ -55,7 +58,7 @@
     try {
       episodes = (await cli<{ episodes: EpisodeView[] }>(['episodes', slug], workspace)).episodes;
       error = '';
-      if (!episodes.some((e) => e.episode === selected)) await select((episodes.find((e) => e.episode === open) ?? episodes[0])?.episode ?? null);
+      if (!episodes.some((e) => e.episode === selected)) await select((episodes.find((e) => e.episode === open?.episode) ?? episodes[0])?.episode ?? null);
     } catch (e) { error = String((e as Error).message ?? e); }
   }
 
@@ -67,6 +70,14 @@
     if (a) {
       try { src = await audioUrl(a.file, slug); } catch (e) { error = String(e); }
     }
+  }
+
+  /** Height of the app's fixed top bar. */
+  const topOffset = () => parseFloat(getComputedStyle(layout!).scrollMarginTop) || 0;
+  /** Pick an episode from the list: its text starts from the top. */
+  async function pick(name: string) {
+    await select(name);
+    if (layout && layout.getBoundingClientRect().top < topOffset()) layout.scrollIntoView();
   }
 
   function onLoaded() {
@@ -106,6 +117,22 @@
     document.getElementById(`line-${current.index}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
 
+  // the episode list scrolls on its own; the open episode is always at its top
+  $effect(() => {
+    if (!list || !selected || !episodes.length) return;
+    const item = list.querySelector<HTMLElement>('button.active');
+    if (!item) return;
+    // the item itself is sticky, so its place in the list comes from the item above it
+    const above = item.previousElementSibling as HTMLElement | null;
+    list.scrollTop = above ? above.offsetTop - (list.firstElementChild as HTMLElement).offsetTop + above.offsetHeight + 6 : 0;
+  });
+
+  // a link elsewhere on the page asks for an episode while this view is already open
+  $effect(() => {
+    const name = open?.episode;
+    if (name) untrack(() => { if (name !== selected && episodes.some((e) => e.episode === name)) pick(name); });
+  });
+
   $effect(() => { slug; workspace; reloadKey; load(); });
 </script>
 
@@ -113,10 +140,10 @@
 
 {#if error}<p class="error">{error}</p>{/if}
 
-<div class="layout">
-  <aside>
+<div class="layout" bind:this={layout}>
+  <aside bind:this={list}>
     {#each episodes as e (e.episode)}
-      <button class:active={e.episode === selected} onclick={() => select(e.episode)}>
+      <button class:active={e.episode === selected} aria-current={e.episode === selected} onclick={() => pick(e.episode)}>
         <strong>{e.title}</strong>
         {#if e.audio?.changed_since || (e.audio && !e.audio.timed)}<span class="warn">⚠ script newer than the audio</span>{/if}
         {#if changedLines[e.episode]?.length}<span class="new">{changedLines[e.episode].length} new or changed lines</span>{/if}
@@ -188,11 +215,15 @@
 </div>
 
 <style>
-  .layout { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }
-  aside { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 8px; }
-  aside button { text-align: left; display: flex; flex-direction: column; gap: 2px; }
-  aside button.active { border-color: #1e4fa8; background: #eef3fc; }
-  .player { position: sticky; top: 0; background: #f6f7f9; padding: 8px 0; z-index: 2; border-bottom: 1px solid #d9dde5; }
+  .layout { display: grid; grid-template-columns: 256px 1fr; gap: 16px; align-items: start; scroll-margin-top: var(--top, 0px); }
+  aside { display: flex; flex-direction: column; gap: 6px; position: sticky; top: calc(var(--top, 0px) + 8px);
+    max-height: calc(100vh - var(--top, 0px) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  aside button { flex-shrink: 0; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+  aside button.active { border-color: #1e4fa8; background: #dbe7fd; box-shadow: inset 4px 0 0 #1e4fa8; }
+  aside button.active { position: sticky; top: 0; z-index: 1; }
+  /* room below the last episode, so that it can be at the top too */
+  aside::after { content: ''; flex: 0 0 calc(100vh - var(--top, 0px) - 62px); }
+  .player { position: sticky; top: var(--top, 0px); background: #f6f7f9; padding: 8px 0; z-index: 2; border-bottom: 1px solid #d9dde5; }
   .controls { display: flex; gap: 8px; align-items: center; }
   .controls .play { width: 44px; font-weight: 700; }
   .bar { flex: 1; }

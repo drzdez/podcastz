@@ -181,7 +181,7 @@
   .file { display: flex; gap: 8px; align-items: center; }
   .file button.title { flex: 1; font-weight: 500; word-break: break-all; }
   h4 { margin: 14px 0 6px; font-size: 13px; color: #4b5563; }
-  .reader { position: sticky; top: 8px; background: white; border: 1px solid #e3e6ec; border-radius: 8px; padding: 10px 16px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+  .reader { position: sticky; top: calc(var(--top, 0px) + 8px); background: white; border: 1px solid #e3e6ec; border-radius: 8px; padding: 10px 16px; max-height: calc(100vh - var(--top, 0px) - 40px); display: flex; flex-direction: column; }
   .bar { display: flex; gap: 6px; align-items: center; }
   .bar strong { flex: 1; }
   .bar button { font-size: 12px; padding: 3px 8px; }
