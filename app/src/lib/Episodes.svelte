@@ -8,8 +8,10 @@
     workspace: string; slug: string; reloadKey?: number; /** Episode to show first. */ open?: { episode: string } | null;
     /** Replicas (by index) that are new or reworded since the script was last confirmed, per episode. */
     changedLines?: Record<string, number[]>;
+    /** Generate one line again (paid); disabled while an audio task runs. */
+    onRedo?: (episode: string, line: EpisodeLine) => void; busy?: boolean;
   }
-  let { workspace, slug, reloadKey = 0, open = null, changedLines = {} }: Props = $props();
+  let { workspace, slug, reloadKey = 0, open = null, changedLines = {}, onRedo, busy = false }: Props = $props();
 
   let episodes = $state<EpisodeView[]>([]);
   let selected = $state<string | null>(null);
@@ -58,17 +60,34 @@
     try {
       episodes = (await cli<{ episodes: EpisodeView[] }>(['episodes', slug], workspace)).episodes;
       error = '';
-      if (!episodes.some((e) => e.episode === selected)) await select((episodes.find((e) => e.episode === open?.episode) ?? episodes[0])?.episode ?? null);
+      if (episodes.some((e) => e.episode === selected)) await refreshAudio();
+      else await select((episodes.find((e) => e.episode === open?.episode) ?? episodes[0])?.episode ?? null);
     } catch (e) { error = String((e as Error).message ?? e); }
+  }
+
+  /** The MP3 was made again: load the new one at the same place (the version keeps the old one out of the cache). */
+  let loaded = '';
+  const versionOf = (a: EpisodeView['audio'] | undefined) => (a ? `${a.file}?v=${a.version}` : '');
+  async function refreshAudio() {
+    const a = episodes.find((e) => e.episode === selected)?.audio;
+    if (versionOf(a) !== loaded) await setSource(a);
+  }
+  async function setSource(a: EpisodeView['audio'] | undefined) {
+    savePosition();
+    loaded = versionOf(a);
+    src = '';
+    if (!a) return;
+    try { src = `${await audioUrl(a.file, slug)}?v=${a.version}`; } catch (e) { error = String(e); }
   }
 
   async function select(name: string | null) {
     savePosition();
     selected = name;
-    time = 0; duration = 0; src = '';
     const a = episodes.find((e) => e.episode === name)?.audio;
+    src = ''; time = 0; duration = 0;
+    loaded = versionOf(a);
     if (a) {
-      try { src = await audioUrl(a.file, slug); } catch (e) { error = String(e); }
+      try { src = `${await audioUrl(a.file, slug)}?v=${a.version}`; } catch (e) { error = String(e); }
     }
   }
 
@@ -79,6 +98,8 @@
     await select(name);
     if (layout && layout.getBoundingClientRect().top < topOffset()) layout.scrollIntoView();
   }
+
+  const faultyIn = (e: EpisodeView) => e.lines.filter((l) => l.missing).length;
 
   function onLoaded() {
     if (!audio || !ep?.audio) return;
@@ -147,6 +168,7 @@
         <strong>{e.title}</strong>
         {#if e.audio?.changed_since || (e.audio && !e.audio.timed)}<span class="warn">⚠ script newer than the audio</span>{/if}
         {#if changedLines[e.episode]?.length}<span class="new">{changedLines[e.episode].length} new or changed lines</span>{/if}
+        {#if faultyIn(e)}<span class="bad">✕ {faultyIn(e)} {faultyIn(e) === 1 ? 'line' : 'lines'} with missing words</span>{/if}
         <small>{e.lines.length} lines · {e.chapters.length} chapters · {e.audio ? (e.audio.duration ? fmt(e.audio.duration) : 'audio') : 'no audio'}</small>
       </button>
     {:else}
@@ -197,7 +219,7 @@
             <h3>{#if timed}<button class="link" onclick={() => seek(g.start)}>{g.title}</button> <small>{fmt(g.start)}</small>{:else}{g.title}{/if}</h3>
           {/if}
           {#each g.lines as l (l.index)}
-            <p id={`line-${l.index}`} class="line" class:current={current?.index === l.index} class:clickable={timed}
+            <p id={`line-${l.index}`} class="line" class:current={current?.index === l.index} class:clickable={timed} class:faulty={!!l.missing}
               class:fresh={changedLines[ep.episode]?.includes(l.index)} title={changedLines[ep.episode]?.includes(l.index) ? 'New or changed since you last confirmed the script' : undefined}>
               {#if timed}
                 <button class="replica" onclick={() => seek(l.start)} title={fmt(l.start)}>
@@ -206,6 +228,11 @@
               {:else}
                 <span class="who">{l.speaker}</span> {l.text}
               {/if}
+              {#if onRedo && l.generated}
+                <button class="redo" disabled={busy} onclick={() => onRedo(ep.episode, l)}
+                  title={`Make a new recording of this line only, about $${(l.usd ?? 0).toFixed(3)}`}>↻ Generate again</button>
+              {/if}
+              {#if l.missing}<span class="missing">✕ The recording leaves out: “{l.missing}”</span>{/if}
             </p>
           {/each}
         {/each}
@@ -236,6 +263,13 @@
   article { max-width: 760px; }
   h3 { margin: 18px 0 6px; font-size: 16px; }
   .line { margin: 4px 0; padding: 4px 8px; border-radius: 6px; line-height: 1.5; }
+  .line { position: relative; }
+  .line.faulty { border-left: 3px solid #b42318; background: #fdeceb; }
+  .missing { display: block; font-size: 13px; color: #b42318; font-weight: 600; }
+  .redo { position: absolute; right: 4px; top: 2px; font-size: 12px; padding: 2px 8px; opacity: 0; background: white; border: 1px solid #b6cdf5; border-radius: 6px; color: #1e4fa8; cursor: pointer; }
+  .line:hover .redo, .redo:focus-visible, .line.faulty .redo { opacity: 1; }
+  .line .redo:disabled { opacity: 0.4; cursor: default; }
+  .bad { font-size: 11px; color: white; background: #b42318; border-radius: 4px; padding: 0 4px; align-self: flex-start; }
   .line.current { background: #fff4d6; }
   .replica { all: unset; cursor: pointer; display: block; }
   .line.clickable:hover { background: #eef3fc; }

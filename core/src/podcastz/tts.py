@@ -101,6 +101,33 @@ def generate(p, plan, on_progress=None, should_stop=None):
     return sent
 
 
+def regenerate(p, plan, indexes, on_progress=None):
+    """Generate the given lines (0-based) again although they are cached; returns characters sent.
+
+    The old recording stays in place until the new one has arrived.
+    """
+    sent, seen = 0, set()
+    for n, i in enumerate(indexes):
+        who, txt, voice, seg = plan[i]
+        if seg not in seen:  # the same text twice in an episode is one segment
+            seen.add(seg)
+            synthesize(p, who, voice, txt, plan[i - 1][1] if i else '', plan[i + 1][1] if i + 1 < len(plan) else '', seg)
+            drop_normalized(p, seg)
+            sent += len(txt)
+        if on_progress:
+            on_progress(n + 1, len(indexes), sent)
+    return sent
+
+
+def drop_normalized(p, seg):
+    """Forget the loudness-normalized copies of a segment that was generated again."""
+    folder = p.path('cache', 'norm', os.path.basename(os.path.dirname(seg)))
+    key = os.path.basename(seg)[:-4]
+    for f in os.listdir(folder) if os.path.isdir(folder) else []:
+        if f.startswith(key + '-'):
+            os.remove(os.path.join(folder, f))
+
+
 def list_voices(prov, lang=None):
     if prov == 'openai':
         return [{'id': v, 'name': v, 'languages': ['any']} for v in PRICING['providers']['openai']['voices']]

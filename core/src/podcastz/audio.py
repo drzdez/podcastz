@@ -10,6 +10,10 @@ from . import PodcastzError
 from .project import done, save_json
 
 
+# Constant bitrate: with a variable one, players land up to seconds away from the line they jump to.
+ENCODING = 'mp3 cbr'
+
+
 def _tool(name):
     exe = shutil.which(name)
     if not exe:
@@ -63,7 +67,7 @@ def mix(p, segments, out):
             f.write("file '" + w.replace('\\', '/').replace("'", "'\\''") + "'\n")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     ffmpeg('-f', 'concat', '-safe', '0', '-i', lst,
-           '-codec:a', 'libmp3lame', '-q:a', str(a['mp3_quality']), '-ac', str(a['channels']), out)
+           '-codec:a', 'libmp3lame', '-b:a', str(a.get('mp3_bitrate', '96k')), '-ac', str(a['channels']), out)
     return out
 
 
@@ -109,7 +113,7 @@ def production(p, md, seconds):
     return {'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'podcastz': __version__,
             'provider': provider(model), 'model': model, 'language': p.lang, 'voices': voices,
             'tts_settings': {k: v for k, v in p.tts.items() if k not in ('model',)},
-            'characters': chars, 'usd': round(usd, 4), 'prices_as_of': PRICING.get('as_of'),
+            'encoding': ENCODING, 'characters': chars, 'usd': round(usd, 4), 'prices_as_of': PRICING.get('as_of'),
             'script_sha256': script_sha, 'segments_sha256': segments_sha}
 
 

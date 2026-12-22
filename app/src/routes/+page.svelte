@@ -116,6 +116,7 @@
 
   let jobId = $state<number | null>(null);
   let jobLog = $state<string[]>([]);
+  let jobStep = $state('');
   let progress = $state<{ episode: string; line: number; lines: number } | null>(null);
 
   // slug holds the selected project's folder (workspace projects and folders elsewhere alike)
@@ -311,6 +312,14 @@
   const checkErrors = $derived(issues.filter((i) => i.level === 'error').length);
   /** Episodes whose audio is missing or older than the script. */
   const audioToDo = $derived(estimate?.episodes.filter((e) => e.status !== 'current') ?? []);
+  const faulty = $derived(estimate?.episodes.reduce((n, e) => n + e.faulty, 0) ?? 0);
+  const usdFaulty = $derived(estimate?.episodes.reduce((n, e) => n + e.usd_faulty, 0) ?? 0);
+  const unchecked = $derived(estimate?.episodes.reduce((n, e) => n + e.unchecked, 0) ?? 0);
+  const price = (usd: number) => (usd < 0.01 ? 'less than $0.01' : `about $${usd.toFixed(2)}`);
+  function redoLine(episode: string, line: { index: number; text: string; usd?: number }) {
+    runJob(['redo', slug!, '-e', episode.slice(0, 2), '--line', String(line.index), '--yes'],
+      `Make a new recording of this line for ${price(line.usd ?? 0)}?\n\n${line.text}`);
+  }
   function showView(view: typeof projectView) {
     projectView = view;
     window.scrollTo(0, 0);
@@ -335,6 +344,7 @@
     if (jobId !== null) return { tone: 'busy', mark: '…', tip: 'An audio task is running' };
     if (!estimate) return estimateError && project?.episodes ? { tone: 'bad', mark: '✕', tip: estimateError } : { tone: 'none', mark: '○', tip: 'No audio yet' };
     if (!estimate.episodes.length) return { tone: 'none', mark: '○', tip: 'No episodes yet' };
+    if (faulty) return { tone: 'bad', mark: `✕ ${faulty}`, tip: `${plural(faulty, 'line')} with missing words in the recording` };
     if (audioToDo.length) return { tone: 'todo', mark: `⟳ ${audioToDo.length}`, tip: `${plural(audioToDo.length, 'episode')} without current audio` };
     return { tone: 'ok', mark: '✓', tip: 'The audio of all episodes is current' };
   });
@@ -347,20 +357,39 @@
     notice = 'Request left for the AI session. It sees it with your next message there.';
   }
 
+  /** A finished episode shows as current at once; the exact numbers come from the estimate after the whole task. */
+  function episodeDone(name: string, seconds: number) {
+    const row = estimate?.episodes.find((e) => e.episode === name);
+    if (!estimate || !row) return;
+    estimate.to_generate -= row.to_generate;
+    estimate.usd_to_generate = estimate.to_generate > 0 ? Math.max(0, estimate.usd_to_generate - row.usd_to_generate) : 0;
+    Object.assign(row, { status: 'current', to_generate: 0, lines_to_generate: 0, usd_to_generate: 0 });
+    if (seconds) row.audio_min = Math.round(seconds / 6) / 10;
+  }
+
   async function runJob(args: string[], confirmText?: string) {
     if (!projCwd || jobId !== null) return;
     if (confirmText && !confirm(confirmText)) return;
-    jobLog = []; progress = null;
+    jobLog = []; progress = null; jobStep = '';
     const code = await job(args, projCwd, (l: JobLine) => {
-      if (l.event === 'progress') progress = l as any;
-      else if (l.event === 'episode') jobLog = [...jobLog, `${l.episode}: ${l.file ? 'done' : 'segments missing'}`];
+      if (l.event === 'progress' || l.event === 'checking') {
+        progress = l as any;
+        jobStep = l.event === 'checking' ? 'checking the recording' : '';
+      } else if (l.event === 'download') jobStep = `downloading the speech recognition model: ${l.percent} %`;
+      else if (l.event === 'faulty') jobLog = [...jobLog, `${l.episode} line ${l.line}: the recording leaves out “${l.missing}”`];
+      else if (l.event === 'verified') jobLog = [...jobLog, `Checked ${l.lines} lines, ${l.faulty} with missing words`];
+      else if (l.event === 'episode') {
+        jobLog = [...jobLog, `${l.episode}: ${l.file ? 'done' : 'segments missing'}`];
+        if (l.file && args[0] === 'build') episodeDone(String(l.episode), Number(l.seconds) || 0);
+        if (progress?.episode === l.episode) progress = null;
+      }
       else if (l.event === 'done') jobLog = [...jobLog, `Finished: ${l.chars_sent} characters, ~$${l.usd}`];
       else if (l.event === 'published') jobLog = [...jobLog, `Published to ${l.target} (${(l.copied as string[]).length} files)`];
       else if (l.event === 'error') jobLog = [...jobLog, `Error ${l.episode ?? ''}: ${l.message}`];
       else if (l.event === 'sample') jobLog = [...jobLog, `Sample ready (${l.chars_per_hour} chars/hour)`];
       else if (l.event === 'log' && l.message) jobLog = [...jobLog, String(l.message)];
     }, (id) => (jobId = id));
-    jobId = null; progress = null;
+    jobId = null; progress = null; jobStep = '';
     jobLog = [...jobLog, `exit code ${code}`];
     reloadKey++;
     await loadProject();
@@ -744,7 +773,7 @@
           </ul>
         </div>
       {/if}
-      <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} open={openEpisode} />
+      <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} open={openEpisode} onRedo={redoLine} busy={jobId !== null || checkErrors > 0} />
     {:else if projectView === 'sources'}
       <Sources project={project.dir} cwd={projCwd} external={project.external} {reloadKey}
         onAsk={(t) => ask(t)} onChanged={() => { loadSources(); refresh(); }} />
@@ -779,7 +808,8 @@
             {#each estimate.episodes as e}
               <tr class="st-{e.status}">
                 <td><button class="link" onclick={() => readScript(e.episode)} title="Read the script">{e.episode}</button></td>
-                <td><span class="st {e.status}">{{ current: '✓ current', regenerate: '⟳ regenerate changed lines', mix: '⟳ assemble again (free)', none: '○ not generated' }[e.status]}</span></td>
+                <td>{#if jobId !== null && progress?.episode === e.episode}<span class="st working">{progress.line < progress.lines ? `… ${jobStep ? 'checking' : 'line'} ${progress.line} of ${progress.lines}` : '… assembling'}</span>
+                  {:else}                {#if e.faulty}<span class="st faulty">✕ {plural(e.faulty, 'line')} with missing words</span><br />{/if}<span class="st {e.status}">{{ current: '✓ current', regenerate: '⟳ regenerate changed lines', mix: '⟳ assemble again (free)', none: '○ not generated' }[e.status]}</span>{/if}</td>
                 <td>{e.lines_to_generate ? `${e.lines_to_generate} of ${e.lines}` : `0 of ${e.lines}`}
                   <br /><small>{e.to_generate ? `${e.to_generate.toLocaleString()} of ${e.chars.toLocaleString()} characters` : `${e.chars.toLocaleString()} characters, all generated`}</small></td>
                 <td>{e.usd_to_generate ? `$${e.usd_to_generate.toFixed(2)}` : '–'}</td>
@@ -809,7 +839,22 @@
           {:else if !allCurrent}All lines are already generated: Generate audio only assembles the MP3s again, <strong>free</strong>.
           {:else}The audio matches the scripts; generating again costs nothing (everything comes from the cache).{/if}
         </p>
-        {#if progress}<progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines}{/if}
+        <h3>Check of the recordings</h3>
+        <p class="paynote">The voice sometimes leaves out a sentence. The check transcribes the recordings on this computer and compares them with the script;
+          it is free and nothing is sent anywhere. Newly generated lines are then checked automatically.
+          {#if !estimate.check_ready}The first check downloads a speech recognition model ({Math.round(estimate.check_download / 1e6)} MB, once).{/if}</p>
+        <p>
+          {#if faulty}<strong class="error">{plural(faulty, 'line')} with missing words</strong>, marked red in the scripts.{/if}
+          {#if unchecked}{plural(unchecked, 'line')} not checked yet.{:else if !faulty}All generated lines are complete.{/if}
+        </p>
+        <div class="row">
+          <button disabled={jobId !== null || !unchecked} onclick={() => runJob(['verify', slug!, '--yes'], estimate!.check_ready ? undefined
+            : `Download the speech recognition model (${Math.round(estimate!.check_download / 1e6)} MB) and check the recordings?`)}>Check recordings – free</button>
+          {#if faulty}<button class="primary" disabled={jobId !== null || checkErrors > 0} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
+            `Make new recordings of ${plural(faulty, 'line')} for ${price(usdFaulty)}?`)}>Generate {plural(faulty, 'faulty line')} again – {price(usdFaulty)}</button>{/if}
+        </div>
+        {#if jobStep && !progress}<p>{jobStep}</p>{/if}
+        {#if progress}<progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines} {jobStep}{/if}
         {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
       {:else}
         <p><small>{estimateError || 'No estimate yet.'}</small></p>
@@ -924,6 +969,8 @@
   .st.current { background: #d7efe0; color: #0a7a3d; }
   .st.regenerate { background: #fde7d9; color: #9a3412; font-weight: 600; }
   .st.mix { background: #e3e8f2; color: #1e4fa8; }
+  .st.working { background: #1e4fa8; color: white; font-weight: 600; }
+  .st.faulty { background: #b42318; color: white; font-weight: 600; }
   .st.none { background: #eceef2; color: #4b5563; }
   tr.st-regenerate td:first-child { border-left: 3px solid #f59e0b; }
   .dot { color: #c2410c; margin-left: 4px; font-size: 12px; }

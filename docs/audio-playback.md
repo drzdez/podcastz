@@ -14,7 +14,7 @@ Apps are Tauri 2 (Rust core, Svelte 5 webview), Windows first, then macOS and Li
 - The asset protocol answers HTTP Range requests (206, at most about 1 MB per range); a request without Range reads the whole file into memory, so never `fetch()` a large asset URL.
 - The asset scope is app-wide and only grows while the app runs; `forbid_file` overrides an allow but cannot be undone.
 - **Linux:** `<audio>`/`<video>` from `asset://` fail on WebKitGTK (tauri issue #3725, open, last failure report 2026-09-22), because GStreamer fetches media itself and does not know the custom scheme. The fix moved from PR #14402 (closed unmerged 2026-10-06) to `tauri-apps/tauri-gstreamer-plugin`; the bundler change (#15965) was merged 2026-09-02. Newer WebKitGTK may also need `WEBKIT_GST_ALLOWED_URI_PROTOCOLS=asset`. Custom URI schemes other than `asset` are not covered by that plugin. A blob URL only changed the error to a decode error in one report (video).
-- **macOS:** Apple's decoder seeks VBR MP3 inaccurately (Xing TOC has only 100 points). podcastz currently encodes `libmp3lame -q:a 4`, which is VBR.
+- **VBR MP3 cannot be seeked precisely, on Windows either** (the Xing TOC has only 100 points). Measured 2026-12-22 in Chromium (Edge, the WebView2 engine) on a 21-minute episode, 12 jumps: VBR `-q:a 4` landed 0.1 to 3.4 s away from the target, CBR 96 kbit/s at most 0.06 s. podcastz encoded VBR until 0.1.10 and encodes CBR since then.
 - Ogg Opus is still unreliable in WKWebView.
 - CVE-2026-42184 (fixed in Tauri 2.11.1) bypassed the origin check of custom schemes on Windows.
 
@@ -41,7 +41,7 @@ Apps are Tauri 2 (Rust core, Svelte 5 webview), Windows first, then macOS and Li
 
 ## Consequences for podcastz (follow-ups)
 
-- Encode episodes as CBR (or M4A) so chapter and replica jumps stay accurate on macOS; this changes only mixing (`cache/norm` and the MP3), not the paid TTS segment cache.
+- Done after 0.1.10: episodes are encoded as CBR (`audio.mp3_bitrate`, default 96k); older episodes are offered for assembling again, which is free.
 - Add a CSP; revoke or document grants on workspace switch; make the extension list a parameter of `allow_audio`.
 - Linux: "Open in system player" until the GStreamer plugin build is tested.
 - Resume positions live in localStorage keyed by file path; move them to the app settings store if the origin ever changes.

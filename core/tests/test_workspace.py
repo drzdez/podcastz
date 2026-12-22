@@ -275,7 +275,7 @@ def test_estimate_says_what_each_episode_needs(ws, monkeypatch, capsys):
     with open(p.path('audio', '01-dns.mp3'), 'wb') as f:
         f.write(b'\0' * 10)
     with open(p.path('audio', '01-dns.json'), 'w', encoding='utf-8') as f:
-        json.dump({'duration': 90}, f)
+        json.dump({'duration': 90, 'production': {'encoding': 'mp3 cbr'}}, f)
     # no ffprobe needed: the duration comes from the manifest, a missing tool does not fail the estimate
     monkeypatch.setattr('podcastz.audio.shutil.which', lambda name: None)
     assert main(['--json', 'estimate', p.dir]) == 0

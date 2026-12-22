@@ -53,6 +53,8 @@ The AI session and the podcastz machinery never talk to each other directly. The
 
 ## Changing a finished podcast
 
+**A recording with missing words.** Text-to-speech models sometimes leave out a sentence. *Check recordings* in the Audio tab (`podcastz verify`) transcribes the generated lines on your computer with ffmpeg and a speech recognition model (downloaded once, 574 MB), compares them with the script and marks the faulty lines; it is free and nothing is sent anywhere. *Generate again* makes a new recording of just that line (`podcastz redo`), which costs only that line.
+
 Edit a line in `text/` (or ask the session), run `podcastz check`, then *Generate audio* again: only the changed lines are generated (the cache is keyed by text, voice, model and settings), then *Publish*.
 
 ## Where things are not stored

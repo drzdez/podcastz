@@ -16,7 +16,7 @@ COMMENT_RE = re.compile(r'<!--.*?-->', re.S)
 SLUG_RE = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
 PROJECT_DIRS = ['sources', 'work', 'text', 'audio/samples', 'cache/tts', 'cache/norm', '.podcastz']
 STAGES = ['interview', 'research', 'script', 'review', 'ready']
-DEFAULT_AUDIO = {'loudnorm': 'I=-18:TP=-2:LRA=7', 'sample_rate': 44100, 'channels': 1, 'mp3_quality': 4}
+DEFAULT_AUDIO = {'loudnorm': 'I=-18:TP=-2:LRA=7', 'sample_rate': 44100, 'channels': 1, 'mp3_bitrate': '96k'}
 
 
 def load_json(path):

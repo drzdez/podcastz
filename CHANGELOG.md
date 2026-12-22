@@ -2,6 +2,13 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.11 – 2026-12-22
+
+- Audio: *Check recordings* finds lines in which the voice left out words, usually the last sentence. It transcribes the recordings on your computer and compares them with the script; it is free and nothing is sent anywhere. It needs a full build of ffmpeg 8 or newer and downloads a speech recognition model once (574 MB). Newly generated lines are then checked automatically.
+- Script and player: faulty lines are marked red with the missing words, and *Generate again* makes a new recording of a single line; you pay only for that line. The Audio tab can do it for all faulty lines at once.
+- Clicking a line or a chapter starts exactly there. Until now playback could start up to a few seconds off, because the MP3 files had a variable bitrate. Episodes made earlier show *assemble again (free)*: do it once to fix them.
+- The list of episodes updates while audio is being generated: the current episode shows its progress and finished ones become current at once.
+
 ## 0.1.10 – 2026-12-22
 
 - A podcast has three tabs: *Sources*, *Script and player* and *Audio*. Each shows the state of its page by color and symbol: sources waiting for approval, errors or changes in the scripts, episodes without current audio, or a green tick when nothing is needed.

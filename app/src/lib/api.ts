@@ -27,18 +27,26 @@ export interface SourceList { project: string; dir: string; sources: Source[]; f
 export interface Issue { file: string; line: number; level: 'error' | 'warning'; message: string }
 export interface Estimate {
   project: string; language: string; model: string; rate: string; chars: number; to_generate: number;
+  /** The check of recordings: its model is installed; size of the one-time download. */
+  check_ready: boolean; check_download: number;
   est_hours: number; usd_total: number; usd_to_generate: number; usd_per_hour: number; audio_min: number;
   episodes: {
     episode: string; lines: number; chars: number; to_generate: number; lines_to_generate: number; usd_to_generate: number;
+    /** Generated lines with missing words, their price, and lines whose recording was not checked yet. */
+    faulty: number; usd_faulty: number; unchecked: number;
     /** none: no audio yet · mix: all lines generated, the MP3 needs assembling (free) · regenerate: changed lines cost money · current */
     status: 'none' | 'mix' | 'regenerate' | 'current'; est_min: number; audio_min: number;
   }[];
 }
-export interface EpisodeLine { index: number; speaker: string; text: string; start?: number; end?: number }
+export interface EpisodeLine {
+  index: number; speaker: string; text: string; start?: number; end?: number;
+  /** Words the recording leaves out (found by `verify`), and what generating the line again costs. */
+  missing?: string; generated?: boolean; usd?: number;
+}
 export interface EpisodeChapter { title: string; first_line: number; start?: number }
 export interface EpisodeView {
   episode: string; file: string; title: string; chapters: EpisodeChapter[]; lines: EpisodeLine[];
-  audio: { file: string; duration: number | null; timed: boolean; changed_since: boolean } | null;
+  audio: { file: string; version: number; duration: number | null; timed: boolean; changed_since: boolean } | null;
 }
 
 /** An episode's MP3 as a URL the webview can play (only MP3s inside the open workspace are allowed). */

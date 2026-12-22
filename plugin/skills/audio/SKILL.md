@@ -5,7 +5,7 @@ description: Turn finished podcastz scripts into audio with the podcastz CLI - c
 
 # Audio
 
-Audio costs money. **Paid audio is made only in the podcastz desktop app, by the user**: you prepare everything, then open the podcast with `podcastz open <project>`; the user chooses the model and voices, sees the price and starts *Sample* or *Generate audio* there. Never run `podcastz build` or `podcastz sample` for a paid text-to-speech model yourself. Only a free model, if one is configured, may be run without the app, with its defaults, as a clearly labelled draft.
+Audio costs money. **Paid audio is made only in the podcastz desktop app, by the user**: you prepare everything, then open the podcast with `podcastz open <project>`; the user chooses the model and voices, sees the price and starts *Sample* or *Generate audio* there. Never run `podcastz build`, `podcastz sample` or `podcastz redo` for a paid text-to-speech model yourself. Only a free model, if one is configured, may be run without the app, with its defaults, as a clearly labelled draft.
 
 ## Steps
 
@@ -18,7 +18,8 @@ Audio costs money. **Paid audio is made only in the podcastz desktop app, by the
 4. `podcastz open <project>` and tell the user the podcast is ready in the app: there they choose model and voices (Audio section), try *Sample* for a new voice or language, and *Generate audio*. Lines already generated come from the cache (`cache/tts`, keyed by text, voice, model and settings), so only new or changed lines cost money.
 5. When the user reports the audio is done, check `podcastz episodes <project>` (audio present, timings match the script).
 6. Next to each `audio/NN-slug.mp3` the build writes `audio/NN-slug.json` with replica and chapter start times.
-7. `podcastz publish <project>` copies the MP3s and `text/README.md` to `publish_dir` from `podcast.json` (for example a folder synced to the phone).
+7. Text-to-speech models sometimes leave out a sentence, mostly the last one of a line. `podcastz verify <project>` finds such lines: it transcribes the recordings locally (free, nothing is sent; ffmpeg 8 or newer; the first run downloads a 574 MB model, so ask the user first) and prints the line numbers and the missing words. The user generates those lines again in the app (*Generate faulty lines again*, or *Generate again* next to a line in *Script and player*); that costs money, only for those lines.
+8. `podcastz publish <project>` copies the MP3s and `text/README.md` to `publish_dir` from `podcast.json` (for example a folder synced to the phone).
 
 ## Changes later
 

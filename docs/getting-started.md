@@ -21,7 +21,7 @@ From a clone of the repository: `uv tool install --editable ./core`.
 
 ## 2. ffmpeg
 
-Audio is normalised and mixed with ffmpeg; `ffmpeg` and `ffprobe` must be on PATH.
+Audio is normalised and mixed with ffmpeg; `ffmpeg` and `ffprobe` must be on PATH. Checking recordings for missing words needs a full build of ffmpeg 8 or newer (with whisper).
 
 - Windows: `winget install Gyan.FFmpeg`
 - macOS: `brew install ffmpeg`

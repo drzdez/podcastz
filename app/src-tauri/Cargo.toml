@@ -1,6 +1,6 @@
 [package]
 name = "podcastz-app"
-version = "0.1.10"
+version = "0.1.11"
 description = "Desktop app for podcastz"
 authors = ["drzdez"]
 license = "MIT"

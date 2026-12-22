@@ -11,6 +11,8 @@ Audio
   podcastz voices [--provider openai|elevenlabs] [--language cs]
   podcastz sample <project> [-e 01] [--chars 1500] [--yes]
   podcastz build <project> [-e 01] [--dry-run] [--yes]
+  podcastz verify <project> [-e 01] [--all] [--yes]   find lines where the voice left out words (local, free)
+  podcastz redo <project> -e 01 --line 5 | --faulty [--yes]   generate single lines again (paid)
   podcastz mix <project> [-e 01] [--out DIR] | publish <project> | prune <project> [--yes]
   podcastz key status | set <provider> | delete <provider> | test <provider>
 Workspace, app and AI session
@@ -29,13 +31,13 @@ import os
 import shutil
 import sys
 
-from . import PodcastzError, __version__, secrets_store, sources
+from . import PodcastzError, __version__, secrets_store, sources, verify
 from . import workspace as wsmod
-from .audio import duration, mix, mix_episode
+from .audio import ENCODING, duration, mix, mix_episode
 from .check import check_project
 from .pricing import LANGS, PRICING, chars_per_hour, cost, cost_per_hour, fmt_hours, quote, rate_label
 from .project import STAGES, Project, create, data_home, done, load_json, save_json
-from .tts import generate, list_voices
+from .tts import generate, list_voices, regenerate
 
 JSON = False
 
@@ -135,6 +137,17 @@ def episode_view(p, md):
     times when the timing manifest written by build/mix still matches the script."""
     text_file = p.path('text', md)
     lines = [{'index': i + 1, 'speaker': who, 'text': text} for i, (who, text) in enumerate(p.lines(md))]
+    try:
+        p.require_audio_config()
+        known = verify.Results(p)
+        for l, (_, text, _, seg) in zip(lines, p.plan(md)):
+            l['generated'] = done(seg)
+            l['usd'] = round(cost(len(text), p.tts['model'], p.lang), 4)
+            r = known.get(seg)
+            if r and r['missing']:
+                l['missing'] = r['missing']
+    except PodcastzError:
+        pass  # audio is not set up yet: reading works without it
     chapters = [{'title': it['title'], 'first_line': it['next_line']}
                 for it in p.outline(md) if it['type'] == 'chapter']
     view = {'episode': md[:-3], 'file': text_file, 'title': p.title(md), 'chapters': chapters,
@@ -142,7 +155,7 @@ def episode_view(p, md):
     mp3 = p.path('audio', md[:-3] + '.mp3')
     if not os.path.isfile(mp3):
         return view
-    audio = {'file': mp3, 'duration': None, 'timed': False,
+    audio = {'file': mp3, 'version': int(os.path.getmtime(mp3)), 'duration': None, 'timed': False,
              'changed_since': os.path.getmtime(text_file) > os.path.getmtime(mp3)}
     man_file = mp3[:-4] + '.json'
     man = load_json(man_file) if os.path.isfile(man_file) else None
@@ -233,12 +246,18 @@ def audio_minutes(p, md):
 def audio_status(p, md, lines_new):
     """What the episode's audio needs: 'none' (no audio, lines to generate), 'mix' (all lines cached, the
     MP3 is missing or older than the script: assembling it again costs nothing), 'regenerate' (audio exists
-    but changed lines must be generated), 'current' (audio matches the script)."""
+    but changed lines must be generated), 'current' (audio matches the script).
+    An MP3 with a variable bitrate (made before 0.1.11) is also 'mix': players cannot jump in it precisely."""
     mp3 = p.path('audio', md[:-3] + '.mp3')
     if not os.path.isfile(mp3):
         return 'none' if lines_new else 'mix'
     if lines_new:
         return 'regenerate'
+    man = mp3[:-4] + '.json'
+    if os.path.isfile(man) and load_json(man).get('production', {}).get('encoding') != ENCODING:
+        return 'mix'
+    if any(os.path.getmtime(s) > os.path.getmtime(mp3) for *_, s in p.plan(md)):
+        return 'mix'  # a line was generated again
     return 'mix' if os.path.getmtime(p.path('text', md)) > os.path.getmtime(mp3) else 'current'
 
 
@@ -246,15 +265,20 @@ def cmd_estimate(a):
     p = Project(a.project)
     p.require_audio_config()
     model, cph = p.tts['model'], chars_per_hour(p.lang, p.tts['model'])
+    known = verify.Results(p)
     rows = []
     for md in p.episodes(a.episode):
         plan = p.plan(md)
         chars = sum(len(t) for _, t, _, _ in plan)
         missing = [t for _, t, _, s in plan if not done(s)]
         new = sum(len(t) for t in missing)
+        checks = [(t, known.get(s)) for _, t, _, s in plan if done(s)]
+        faulty = [t for t, r in checks if r and r['missing']]
         rows.append({'episode': md[:-3], 'lines': len(plan), 'chars': chars, 'to_generate': new,
                      'lines_to_generate': len(missing), 'usd_to_generate': round(cost(new, model, p.lang), 2),
                      'status': audio_status(p, md, len(missing)),
+                     'faulty': len(faulty), 'unchecked': sum(1 for _, r in checks if not r),
+                     'usd_faulty': cost(sum(len(t) for t in faulty), model, p.lang),
                      'est_min': round(chars / cph * 60, 1), 'audio_min': audio_minutes(p, md) or 0})
     tc, tn = sum(r['chars'] for r in rows), sum(r['to_generate'] for r in rows)
     ta = sum(r['audio_min'] for r in rows)
@@ -262,7 +286,8 @@ def cmd_estimate(a):
              'rate': rate_label(model), 'chars_per_hour': cph, 'episodes': rows, 'chars': tc, 'to_generate': tn,
              'est_hours': round(tc / cph, 3), 'usd_total': round(cost(tc, model, p.lang), 2),
              'usd_to_generate': round(cost(tn, model, p.lang), 2),
-             'usd_per_hour': round(cost_per_hour(model, p.lang), 2), 'audio_min': round(ta, 1)}
+             'usd_per_hour': round(cost_per_hour(model, p.lang), 2), 'audio_min': round(ta, 1),
+             'check_ready': verify.model_ready(), 'check_download': verify.MODEL_BYTES}
     if JSON:
         out(total)
         return
@@ -396,6 +421,7 @@ def cmd_build(a):
                 out({'event': 'progress', 'episode': ep, 'line': i, 'lines': n, 'chars_sent': s})
             else:
                 print(f'\r  {ep}: {i}/{n}', end='', flush=True)
+        fresh = [(i, seg) for i, (*_, seg) in enumerate(plan) if not done(seg)]
         try:
             sent += generate(p, plan, on_progress=progress)
             if not JSON:
@@ -404,6 +430,7 @@ def cmd_build(a):
             failed += 1
             say(f'\nFAIL {ep}: {e}', {'event': 'error', 'episode': ep, 'message': str(e)})
             continue
+        check_new(p, md, plan, [i for i, _ in fresh])
         res = mix_episode(p, md)
         d = duration(res)
         say(f'OK   {ep}: {d / 60:.1f} min -> {res}',
@@ -412,6 +439,114 @@ def cmd_build(a):
     emit('audio', p, f'build finished: {len(plans) - failed} episodes, ~${spent:.2f}')
     say(f'Characters sent: {sent:,} (~ ${spent:.2f})',
         {'event': 'done', 'chars_sent': sent, 'usd': spent, 'failed': failed})
+    return 1 if failed else 0
+
+
+def check_new(p, md, plan, indexes):
+    """Check lines generated just now, when the check is set up; a failure never spoils a paid build."""
+    if indexes and verify.model_ready() and verify.supported():
+        try:
+            check_lines(p, md, plan, indexes)
+        except PodcastzError as e:
+            say(str(e), {'event': 'log', 'message': str(e)})
+
+
+def check_lines(p, md, plan, indexes, known=None):
+    """Transcribe lines (0-based) and report those with missing words; returns their number."""
+    known, faulty = known or verify.Results(p), 0
+    try:
+        for n, i in enumerate(indexes):
+            _, text, _, seg = plan[i]
+            missing = known.check(seg, text, p.lang)['missing']
+            if missing:
+                faulty += 1
+                say(f'  {md[:-3]} line {i + 1}: not spoken: "{missing}"',
+                    {'event': 'faulty', 'episode': md[:-3], 'line': i + 1, 'missing': missing})
+            if JSON:
+                out({'event': 'checking', 'episode': md[:-3], 'line': n + 1, 'lines': len(indexes)})
+    finally:
+        known.save()
+    return faulty
+
+
+def cmd_verify(a):
+    """Find generated lines in which the voice left out words (local transcription, free)."""
+    p = Project(a.project)
+    p.require_audio_config()
+    if not verify.supported():
+        raise PodcastzError('This ffmpeg cannot transcribe: install a full build of ffmpeg 8 or newer')
+    if not verify.model_ready():
+        if not confirm(f'Download the speech recognition model once ({verify.MODEL_BYTES / 1e6:.0f} MB)?', a.yes):
+            return
+        last = [-1]
+
+        def progress(got, total):
+            if got * 100 // total != last[0]:
+                last[0] = got * 100 // total
+                if JSON:
+                    out({'event': 'download', 'percent': last[0]})
+                else:
+                    print(f'\r  downloading: {last[0]} %', end='', flush=True)
+        verify.download_model(progress)
+        say('')
+    known, lines, faulty = verify.Results(p), 0, 0
+    for md in p.episodes(a.episode):
+        plan = p.plan(md)
+        todo = [i for i, (*_, seg) in enumerate(plan) if done(seg) and (a.all or not known.get(seg))]
+        lines += len(todo)
+        faulty += check_lines(p, md, plan, todo, known)
+    say(f'{lines} lines checked, {faulty} with missing words', {'event': 'verified', 'lines': lines, 'faulty': faulty})
+
+
+def cmd_redo(a):
+    """Generate single lines again (paid) and assemble their episodes."""
+    p = Project(a.project)
+    p.require_audio_config()
+    if a.line and len(a.episode or []) != 1:
+        raise PodcastzError('--line needs exactly one episode (-e NN)')
+    if not a.line and not a.faulty:
+        raise PodcastzError('Say which lines: -e NN --line N [N ...], or --faulty')
+    known, work = verify.Results(p), []
+    for md in p.episodes(a.episode):
+        plan = p.plan(md)
+        if a.line:
+            if any(not 1 <= n <= len(plan) for n in a.line):
+                raise PodcastzError(f'{md[:-3]} has lines 1-{len(plan)}')
+            todo = sorted({n - 1 for n in a.line})
+        else:
+            todo = [i for i, (*_, seg) in enumerate(plan) if (known.get(seg) or {}).get('missing')]
+        if todo:
+            work.append((md, plan, todo))
+    if not work:
+        say('Nothing to generate again', {'event': 'done', 'chars_sent': 0, 'usd': 0, 'failed': 0})
+        return
+    model = p.tts['model']
+    chars = sum(len(plan[i][1]) for _, plan, todo in work for i in todo)
+    lines = sum(len(todo) for *_, todo in work)
+    if not confirm(f'Generate {lines} lines again: {chars:,} chars ~ ${cost(chars, model, p.lang):.3f} ({model})?', a.yes):
+        return
+    sent, failed = 0, 0
+    for md, plan, todo in work:
+        ep = md[:-3]
+        try:
+            sent += regenerate(p, plan, todo, on_progress=lambda i, n, s: say(
+                f'  {ep}: {i}/{n}', {'event': 'progress', 'episode': ep, 'line': i, 'lines': n, 'chars_sent': s}))
+        except PodcastzError as e:
+            failed += 1
+            say(f'FAIL {ep}: {e}', {'event': 'error', 'episode': ep, 'message': str(e)})
+            continue
+        check_new(p, md, plan, todo)
+        res = mix_episode(p, md)
+        if res:
+            d = duration(res)
+            say(f'OK   {ep}: {d / 60:.1f} min -> {res}',
+                {'event': 'episode', 'episode': ep, 'file': res, 'seconds': round(d, 2)})
+        else:
+            say(f'{ep}: other lines are not generated yet', {'event': 'episode', 'episode': ep, 'file': None})
+    spent = cost(sent, model, p.lang)
+    emit('audio', p, f'{lines} lines generated again, ~${spent:.2f}')
+    say(f'Characters sent: {sent:,} (~ ${spent:.3f})',
+        {'event': 'done', 'chars_sent': sent, 'usd': round(spent, 3), 'failed': failed})
     return 1 if failed else 0
 
 
@@ -758,6 +893,13 @@ def main(argv=None):
     s.add_argument('--yes', action='store_true')
     s = cmd('build', cmd_build, episodes=True)
     s.add_argument('--dry-run', action='store_true')
+    s.add_argument('--yes', action='store_true', help='do not ask before spending credits')
+    s = cmd('verify', cmd_verify, episodes=True)
+    s.add_argument('--all', action='store_true', help='also lines checked before')
+    s.add_argument('--yes', action='store_true', help='download the speech recognition model without asking')
+    s = cmd('redo', cmd_redo, episodes=True)
+    s.add_argument('--line', type=int, nargs='+', metavar='N', help='line numbers in the episode (1 = first)')
+    s.add_argument('--faulty', action='store_true', help='all lines in which verify found missing words')
     s.add_argument('--yes', action='store_true', help='do not ask before spending credits')
     s = cmd('mix', cmd_mix, episodes=True)
     s.add_argument('--out', help='output directory instead of audio/')
