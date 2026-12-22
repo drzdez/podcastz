@@ -110,3 +110,35 @@ def test_variable_bitrate_audio_needs_assembling(project, monkeypatch):
     del man['production']['encoding']
     save_json(out[:-4] + '.json', man)
     assert cli.audio_status(project, '01-dns.md', 0) == 'mix'
+
+
+def test_build_complete_does_everything_once(project, monkeypatch):
+    with open(project.path('text', '02-cache.md'), 'w', encoding='utf-8') as f:
+        f.write('# Episode 02 – Caching\n\nMODERATOR: Why is it fast?\nGUEST: It remembers the answers.\n')
+    first, other, last = project.plan('01-dns.md')
+    texts = {seg: t for md in project.episodes() for _, t, _, seg in project.plan(md)}
+    sent, checked, mixed = [], [], []
+
+    def transcribe(seg, lang):
+        checked.append(seg)
+        return 'Who answers the question?' if seg == first[3] and open(seg, 'rb').read() == OLD else (
+            'A resolver.' if seg == other[3] else texts[seg])
+    monkeypatch.setattr(verify, 'transcribe', transcribe)
+    results = Results(project)
+    results.check(first[3], first[1], 'en')
+    results.save()
+    checked.clear()
+
+    def mix(p, md):
+        mixed.append(md)
+        os.makedirs(p.path('audio'), exist_ok=True)
+        return p.path('audio', md[:-3] + '.mp3')
+    monkeypatch.setattr(cli, 'mix_episode', mix)
+    monkeypatch.setattr(cli, 'duration', lambda f: 1.0)
+    monkeypatch.setitem(tts.SYNTH, 'openai', lambda p, who, voice, text, prev, nxt: sent.append(text) or NEW)
+    assert cli.main(['build', project.dir, '--complete', '--yes']) == 0
+    # paid: the line known as faulty and the two missing ones; the fault found on the way is only reported
+    assert sent == [first[1], 'Why is it fast?', 'It remembers the answers.']
+    assert len(checked) == 5 and mixed == ['01-dns.md', '02-cache.md']
+    results = Results(project)
+    assert results.get(first[3])['missing'] == '' and results.get(other[3])['missing']

@@ -402,16 +402,34 @@ def cmd_sample(a):
 
 
 def cmd_build(a):
+    """Generate missing lines and assemble the episodes; with --complete everything the audio still needs.
+
+    --complete also generates lines with missing words again and checks lines not checked yet. It pays only for
+    what is known at the start: a line found faulty on the way is reported, not generated again.
+    """
     p = Project(a.project)
     p.require_audio_config()
     plans = {md: p.plan(md) for md in p.episodes(a.episode)}
+    again, known = {}, verify.Results(p) if a.complete else None
+    if a.complete:
+        again = {md: [i for i, (*_, seg) in enumerate(pl) if (known.get(seg) or {}).get('missing')]
+                 for md, pl in plans.items()}
+        plans = {md: pl for md, pl in plans.items() if again[md]
+                 or audio_status(p, md, sum(not done(s) for *_, s in pl)) != 'current'
+                 or any(not known.get(s) for *_, s in pl)}
     new = sum(len(t) for pl in plans.values() for _, t, _, s in pl if not done(s))
+    new += sum(len(plans[md][i][1]) for md in plans for i in again.get(md, []))
     model = p.tts['model']
     usd = round(cost(new, model, p.lang), 2)
     say(f'{len(plans)} episodes; {new:,} chars to generate ~ ${usd:.2f} ({model})',
         {'event': 'plan', 'episodes': len(plans), 'to_generate': new, 'usd': usd, 'model': model})
     if a.dry_run or (new and not confirm('Generate?', a.yes)):
         return
+    if a.complete and plans:
+        try:
+            prepare_check(a.yes)
+        except (PodcastzError, OSError) as e:  # the audio can be finished without the check
+            say(f'Recordings are not checked: {e}', {'event': 'log', 'message': f'Recordings are not checked: {e}'})
     sent, failed = 0, 0
     for md, plan in plans.items():
         ep = md[:-3]
@@ -422,7 +440,12 @@ def cmd_build(a):
             else:
                 print(f'\r  {ep}: {i}/{n}', end='', flush=True)
         fresh = [(i, seg) for i, (*_, seg) in enumerate(plan) if not done(seg)]
+        check = [i for i, _ in fresh]
+        if a.complete:
+            check = [i for i, (*_, seg) in enumerate(plan) if i in again[md] or not known.get(seg)]
         try:
+            if again.get(md):
+                sent += regenerate(p, plan, again[md], on_progress=progress)
             sent += generate(p, plan, on_progress=progress)
             if not JSON:
                 print()
@@ -430,7 +453,10 @@ def cmd_build(a):
             failed += 1
             say(f'\nFAIL {ep}: {e}', {'event': 'error', 'episode': ep, 'message': str(e)})
             continue
-        check_new(p, md, plan, [i for i, _ in fresh])
+        check_new(p, md, plan, check)
+        if a.complete and audio_status(p, md, 0) == 'current':
+            say(f'OK   {ep}: checked', {'event': 'episode', 'episode': ep, 'file': p.path('audio', ep + '.mp3'), 'seconds': 0})
+            continue
         res = mix_episode(p, md)
         d = duration(res)
         say(f'OK   {ep}: {d / 60:.1f} min -> {res}',
@@ -469,15 +495,13 @@ def check_lines(p, md, plan, indexes, known=None):
     return faulty
 
 
-def cmd_verify(a):
-    """Find generated lines in which the voice left out words (local transcription, free)."""
-    p = Project(a.project)
-    p.require_audio_config()
+def prepare_check(yes):
+    """Make sure recordings can be transcribed, downloading the model when needed; False when the user declines."""
     if not verify.supported():
         raise PodcastzError('This ffmpeg cannot transcribe: install a full build of ffmpeg 8 or newer')
     if not verify.model_ready():
-        if not confirm(f'Download the speech recognition model once ({verify.MODEL_BYTES / 1e6:.0f} MB)?', a.yes):
-            return
+        if not confirm(f'Download the speech recognition model once ({verify.MODEL_BYTES / 1e6:.0f} MB)?', yes):
+            return False
         last = [-1]
 
         def progress(got, total):
@@ -489,6 +513,15 @@ def cmd_verify(a):
                     print(f'\r  downloading: {last[0]} %', end='', flush=True)
         verify.download_model(progress)
         say('')
+    return True
+
+
+def cmd_verify(a):
+    """Find generated lines in which the voice left out words (local transcription, free)."""
+    p = Project(a.project)
+    p.require_audio_config()
+    if not prepare_check(a.yes):
+        return
     known, lines, faulty = verify.Results(p), 0, 0
     for md in p.episodes(a.episode):
         plan = p.plan(md)
@@ -893,6 +926,8 @@ def main(argv=None):
     s.add_argument('--yes', action='store_true')
     s = cmd('build', cmd_build, episodes=True)
     s.add_argument('--dry-run', action='store_true')
+    s.add_argument('--complete', action='store_true',
+                   help='also generate lines with missing words again and check lines not checked yet')
     s.add_argument('--yes', action='store_true', help='do not ask before spending credits')
     s = cmd('verify', cmd_verify, episodes=True)
     s.add_argument('--all', action='store_true', help='also lines checked before')

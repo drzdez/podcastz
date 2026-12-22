@@ -316,6 +316,23 @@
   const usdFaulty = $derived(estimate?.episodes.reduce((n, e) => n + e.usd_faulty, 0) ?? 0);
   const unchecked = $derived(estimate?.episodes.reduce((n, e) => n + e.unchecked, 0) ?? 0);
   const price = (usd: number) => (usd < 0.01 ? 'less than $0.01' : `about $${usd.toFixed(2)}`);
+  /** What the audio still needs, in words; one button does it all. */
+  const work = $derived.by(() => {
+    if (!estimate) return [];
+    const lines = estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0);
+    return [
+      faulty && `generate ${plural(faulty, 'line')} with missing words again (${price(usdFaulty)})`,
+      lines && `generate ${plural(lines, 'missing or changed line')} (${price(estimate.usd_to_generate)})`,
+      audioToDo.length && `assemble ${plural(audioToDo.length, 'episode')} (free)`,
+      unchecked && `check ${plural(unchecked, 'recorded line')} for missing words (free)`,
+    ].filter((x): x is string => !!x);
+  });
+  const workUsd = $derived(usdFaulty + (estimate?.usd_to_generate ?? 0));
+  function doEverything() {
+    runJob(['build', slug!, '--complete', '--yes'], `This will:\n${work.map((w) => `• ${w}`).join('\n')}\n\n`
+      + (estimate!.check_ready ? '' : `It also downloads the speech recognition model for the check (${Math.round(estimate!.check_download / 1e6)} MB, once).\n\n`)
+      + (workUsd ? `Price in total: ${price(workUsd)}. Start?` : 'It costs nothing. Start?'));
+  }
   function redoLine(episode: string, line: { index: number; text: string; usd?: number }) {
     runJob(['redo', slug!, '-e', episode.slice(0, 2), '--line', String(line.index), '--yes'],
       `Make a new recording of this line for ${price(line.usd ?? 0)}?\n\n${line.text}`);
@@ -371,16 +388,24 @@
     if (!projCwd || jobId !== null) return;
     if (confirmText && !confirm(confirmText)) return;
     jobLog = []; progress = null; jobStep = '';
+    const left: Record<string, number> = {};
     const code = await job(args, projCwd, (l: JobLine) => {
       if (l.event === 'progress' || l.event === 'checking') {
         progress = l as any;
         jobStep = l.event === 'checking' ? 'checking the recording' : '';
       } else if (l.event === 'download') jobStep = `downloading the speech recognition model: ${l.percent} %`;
-      else if (l.event === 'faulty') jobLog = [...jobLog, `${l.episode} line ${l.line}: the recording leaves out “${l.missing}”`];
+      else if (l.event === 'faulty') {
+        left[String(l.episode)] = (left[String(l.episode)] ?? 0) + 1;
+        jobLog = [...jobLog, `${l.episode} line ${l.line}: the recording leaves out “${l.missing}”`];
+      }
       else if (l.event === 'verified') jobLog = [...jobLog, `Checked ${l.lines} lines, ${l.faulty} with missing words`];
       else if (l.event === 'episode') {
         jobLog = [...jobLog, `${l.episode}: ${l.file ? 'done' : 'segments missing'}`];
-        if (l.file && args[0] === 'build') episodeDone(String(l.episode), Number(l.seconds) || 0);
+        if (l.file && args[0] === 'build') {
+          episodeDone(String(l.episode), Number(l.seconds) || 0);
+          const row = args.includes('--complete') && estimate?.episodes.find((e) => e.episode === l.episode);
+          if (row) Object.assign(row, { faulty: left[row.episode] ?? 0, usd_faulty: left[row.episode] ? row.usd_faulty : 0, unchecked: 0 });
+        }
         if (progress?.episode === l.episode) progress = null;
       }
       else if (l.event === 'done') jobLog = [...jobLog, `Finished: ${l.chars_sent} characters, ~$${l.usd}`];
@@ -800,9 +825,18 @@
           <strong>{current} of {estimate.episodes.length} episodes have current audio.</strong>
           {#if estimate.to_generate}To generate: {estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0)} lines,
             {estimate.to_generate.toLocaleString()} characters, <strong>${estimate.usd_to_generate.toFixed(2)}</strong>.
+          {:else if faulty}No new lines to generate, but some recordings have missing words.
           {:else if current < estimate.episodes.length}Nothing to pay: Generate audio only assembles the MP3s from lines already generated.
           {:else}Nothing to generate.{/if}
         </p>
+        {#if jobId !== null}
+          <div class="row"><button onclick={() => cancelJob(jobId!)}>Cancel</button>
+            {#if progress}<span><progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines} {jobStep}</span>
+            {:else}<span>{jobStep || 'Working…'}</span>{/if}</div>
+        {:else if work.length > 1}
+          <div class="row"><button class="primary" disabled={checkErrors > 0} onclick={doEverything}>Do everything – {workUsd ? price(workUsd) : 'free'}</button>
+            <small>{work.join(', ')}</small></div>
+        {/if}
         <table>
           <thead><tr><th>Episode</th><th>Audio</th><th>Lines to generate</th><th>Price</th><th>Length</th></tr></thead>
           <tbody>
@@ -824,7 +858,7 @@
         <div class="row">
           <button disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
-          <button class:primary={!allCurrent} disabled={jobId !== null || checkErrors > 0}
+          <button class:primary={!allCurrent && work.length < 2} disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['build', slug!, '--yes'], toGen
               ? `Generate ${toGen} missing or changed lines for about $${estimate!.usd_to_generate.toFixed(2)}? Lines already generated are reused for free.`
               : 'Assemble the audio from lines already generated? This costs nothing.')}>
@@ -832,7 +866,6 @@
           </button>
           <button disabled={jobId !== null} onclick={() => runJob(['publish', slug!])}>Publish</button>
           <button onclick={() => openPath(projectDir + '\\audio')}>Audio folder</button>
-          {#if jobId !== null}<button onclick={() => cancelJob(jobId!)}>Cancel</button>{/if}
         </div>
         <p class="paynote">
           {#if toGen}Generate audio pays only for the <strong>{toGen} missing or changed lines ({estimate.to_generate.toLocaleString()} characters, ${estimate.usd_to_generate.toFixed(2)})</strong>;
@@ -851,11 +884,9 @@
         <div class="row">
           <button disabled={jobId !== null || !unchecked} onclick={() => runJob(['verify', slug!, '--yes'], estimate!.check_ready ? undefined
             : `Download the speech recognition model (${Math.round(estimate!.check_download / 1e6)} MB) and check the recordings?`)}>Check recordings – free</button>
-          {#if faulty}<button class="primary" disabled={jobId !== null || checkErrors > 0} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
+          {#if faulty}<button class:primary={work.length < 2} disabled={jobId !== null || checkErrors > 0} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
             `Make new recordings of ${plural(faulty, 'line')} for ${price(usdFaulty)}?`)}>Generate {plural(faulty, 'faulty line')} again – {price(usdFaulty)}</button>{/if}
         </div>
-        {#if jobStep && !progress}<p>{jobStep}</p>{/if}
-        {#if progress}<progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines} {jobStep}{/if}
         {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
       {:else}
         <p><small>{estimateError || 'No estimate yet.'}</small></p>

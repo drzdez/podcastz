@@ -2,6 +2,11 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.13 – 2026-12-22
+
+- Audio: *Do everything* does all that the audio still needs in one go: generates lines with missing words again, generates missing and changed lines, checks the recordings and assembles the episodes. The button shows the total price and asks before it starts; it never spends more than that. In the CLI it is `podcastz build --complete`.
+- Audio: the progress and *Cancel* are now above the table of episodes.
+
 ## 0.1.12 – 2026-12-22
 
 - Check of the recordings: a sentence that appears in several episodes is now checked in each of them. Until now such lines stayed among those waiting for the check.
