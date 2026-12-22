@@ -28,7 +28,7 @@ export interface Issue { file: string; line: number; level: 'error' | 'warning';
 export interface Estimate {
   project: string; language: string; model: string; rate: string; chars: number; to_generate: number;
   /** The check of recordings: its model is installed; size of the one-time download. */
-  check_ready: boolean; check_download: number;
+  usd_complete_max: number; check_ready: boolean; check_download: number;
   est_hours: number; usd_total: number; usd_to_generate: number; usd_per_hour: number; audio_min: number;
   episodes: {
     episode: string; lines: number; chars: number; to_generate: number; lines_to_generate: number; usd_to_generate: number;

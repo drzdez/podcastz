@@ -122,7 +122,7 @@ def test_build_complete_does_everything_once(project, monkeypatch):
     def transcribe(seg, lang):
         checked.append(seg)
         return 'Who answers the question?' if seg == first[3] and open(seg, 'rb').read() == OLD else (
-            'A resolver.' if seg == other[3] else texts[seg])
+            'A resolver.' if seg == other[3] and not joined else texts[seg])
     monkeypatch.setattr(verify, 'transcribe', transcribe)
     results = Results(project)
     results.check(first[3], first[1], 'en')
@@ -135,10 +135,60 @@ def test_build_complete_does_everything_once(project, monkeypatch):
         return p.path('audio', md[:-3] + '.mp3')
     monkeypatch.setattr(cli, 'mix_episode', mix)
     monkeypatch.setattr(cli, 'duration', lambda f: 1.0)
+    joined = []
+
+    def join(p, parts, out):
+        joined.append(len(parts))
+        with open(out, 'wb') as f:
+            f.write(b'joined' * 1000)
+    monkeypatch.setattr(tts, 'join', join)
     monkeypatch.setitem(tts.SYNTH, 'openai', lambda p, who, voice, text, prev, nxt: sent.append(text) or NEW)
-    assert cli.main(['build', project.dir, '--complete', '--yes']) == 0
-    # paid: the line known as faulty and the two missing ones; the fault found on the way is only reported
-    assert sent == [first[1], 'Why is it fast?', 'It remembers the answers.']
-    assert len(checked) == 5 and mixed == ['01-dns.md', '02-cache.md']
+    assert cli.main(['build', project.dir, '--complete', '--repair', '--yes']) == 0
+    # the fault found on the way: recorded again, then only the missing words
+    assert sent == [first[1], other[1], 'It asks the other servers for you.', 'Why is it fast?', 'It remembers the answers.']
+    assert joined == [2] and len(checked) == 7 and mixed == ['01-dns.md', '02-cache.md']
     results = Results(project)
-    assert results.get(first[3])['missing'] == '' and results.get(other[3])['missing']
+    assert results.get(first[3])['missing'] == '' and results.get(other[3])['missing'] == ''
+
+
+def test_build_complete_ends_when_the_voice_never_says_it(project, monkeypatch):
+    plan, sent = project.plan('01-dns.md'), []
+    monkeypatch.setattr(verify, 'transcribe', lambda seg, lang: 'Who answers the question?' if seg == plan[0][3] else
+                        {s: t for _, t, _, s in plan}[seg])
+    monkeypatch.setattr(cli, 'mix_episode', lambda p, md: p.path('audio', 'x.mp3'))
+    monkeypatch.setattr(tts, 'join', lambda p, parts, out: shutil.copy(parts[0], out))
+    monkeypatch.setitem(tts.SYNTH, 'openai', lambda p, who, voice, text, prev, nxt: sent.append(text) or NEW)
+    cli.main(['verify', project.dir])
+    line, end = plan[0][1], 'That is what we want to know.'
+    assert cli.main(['build', project.dir, '--complete', '--yes']) == 0
+    assert sent == [line]  # without --repair one attempt
+    sent.clear()
+    assert cli.main(['build', project.dir, '--complete', '--repair', '--yes']) == 0
+    assert sent == [line, line, end]  # and then it stays reported as faulty
+    assert Results(project).get(plan[0][3])['missing']
+
+
+def test_repair_keeps_the_price_limit(project, monkeypatch):
+    plan, sent = project.plan('01-dns.md'), []
+    monkeypatch.setattr(verify, 'transcribe', lambda seg, lang: 'Who answers the question?')
+    monkeypatch.setitem(tts.SYNTH, 'openai', lambda p, who, voice, text, prev, nxt: sent.append(text) or NEW)
+    assert cli.repair(project, '01-dns.md', plan, [0], len(plan[0][1]) - 1) == 0 and not sent
+    assert cli.repair(project, '01-dns.md', plan, [0], len(plan[0][1])) == len(plan[0][1]) and len(sent) == 1
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='ffmpeg not on PATH')
+def test_missing_words_are_joined_to_the_recording(project, tmp_path, monkeypatch):
+    from podcastz.audio import duration
+    beep = tmp_path / 'beep.mp3'
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine', '-t', '1', str(beep)], check=True)
+    plan, sent = project.plan('01-dns.md'), []
+    seg = plan[0][3]
+    shutil.copy(beep, seg)
+    monkeypatch.setitem(tts.SYNTH, 'openai', lambda p, who, voice, text, prev, nxt: sent.append(text) or beep.read_bytes())
+    assert tts.add_missing(project, plan, 0, 'That is what we want to know') == len(sent[0])
+    assert sent == ['That is what we want to know.'] and 2.1 < duration(seg) < 2.5
+    sent.clear()
+    tts.add_missing(project, plan, 0, 'That is what')  # in the middle: everything is recorded anew
+    assert sent == ['Who answers the question?', 'That is what', 'we want to know.'] and 3.3 < duration(seg) < 3.9
+    assert tts.add_missing(project, plan, 0, 'not in the script') == 0
+    assert not [f for f in os.listdir(os.path.dirname(seg)) if 'joined' in f]

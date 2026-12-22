@@ -327,11 +327,16 @@
       unchecked && `check ${plural(unchecked, 'recorded line')} for missing words (free)`,
     ].filter((x): x is string => !!x);
   });
+  /** Do everything also repairs lines until no words are missing (at most three recordings of a line). */
+  let repair = $state(true);
+  const maxUsd = $derived(Math.max(0.01, Math.ceil((estimate?.usd_complete_max ?? 0) * 100) / 100).toFixed(2));
   const workUsd = $derived(usdFaulty + (estimate?.usd_to_generate ?? 0));
   function doEverything() {
-    runJob(['build', slug!, '--complete', '--yes'], `This will:\n${work.map((w) => `• ${w}`).join('\n')}\n\n`
+    runJob(['build', slug!, '--complete', ...(repair ? ['--repair'] : []), '--yes'], `This will:\n${work.map((w) => `• ${w}`).join('\n')}\n\n`
       + (estimate!.check_ready ? '' : `It also downloads the speech recognition model for the check (${Math.round(estimate!.check_download / 1e6)} MB, once).\n\n`)
-      + (workUsd ? `Price in total: ${price(workUsd)}. Start?` : 'It costs nothing. Start?'));
+      + (repair && estimate!.usd_complete_max
+        ? `Lines that still miss words are repaired, also those found on the way.\n\nPrice in total: ${workUsd ? price(workUsd) : 'nothing if all is well'}, at most $${maxUsd}. Start?`
+        : workUsd ? `Price in total: ${price(workUsd)}. Start?` : 'It costs nothing. Start?'));
   }
   function redoLine(episode: string, line: { index: number; text: string; usd?: number }) {
     runJob(['redo', slug!, '-e', episode.slice(0, 2), '--line', String(line.index), '--yes'],
@@ -849,7 +854,7 @@
           Generated lines are kept in the project's cache, so only new or changed lines are paid again.</small></p>
         <h3>What the audio needs</h3>
         <div class="steps">
-          <button class:primary={!allCurrent && work.length < 2} disabled={jobId !== null || checkErrors > 0}
+          <button disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['build', slug!, '--yes'], toGen
               ? `Generate ${toGen} missing or changed lines for about $${estimate!.usd_to_generate.toFixed(2)}? Lines already generated are reused for free.`
               : 'Assemble the audio from lines already generated? This costs nothing.')}>
@@ -859,7 +864,7 @@
             {:else if !allCurrent}<strong>{plural(audioToDo.length, 'episode')} to assemble</strong> from lines already generated.
             {:else}✓ The audio matches the scripts.{/if}</span>
 
-          <button class:primary={faulty > 0 && work.length < 2} disabled={jobId !== null || checkErrors > 0 || !faulty} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
+          <button disabled={jobId !== null || checkErrors > 0 || !faulty} onclick={() => runJob(['redo', slug!, '--faulty', '--yes'],
             `Make new recordings of ${plural(faulty, 'line')} for ${price(usdFaulty)}?`)}>Generate faulty lines again{faulty ? ` – ${price(usdFaulty)}` : ''}</button>
           <span>{#if faulty}<strong class="error">{plural(faulty, 'line')} with missing words</strong>, marked red in the scripts: the voice left out a sentence.
             {:else if unchecked}No faulty lines known; some are not checked yet.
@@ -875,9 +880,10 @@
           <div class="row all"><button onclick={() => cancelJob(jobId!)}>Cancel</button>
             {#if progress}<span><progress max={progress.lines} value={progress.line}></progress> {progress.episode} {progress.line}/{progress.lines} {jobStep}</span>
             {:else}<span>{jobStep || 'Working…'}</span>{/if}</div>
-        {:else if work.length > 1}
+        {:else if work.length}
           <div class="row all"><button class="primary" disabled={checkErrors > 0} onclick={doEverything}>Do everything – {workUsd ? price(workUsd) : 'free'}</button>
-            <span>All of the above in one go.</span></div>
+            <label title="A line is recorded again, and if that does not help, the missing words are recorded separately and joined to it. A line gets at most three recordings, then it stays red.">
+              <input type="checkbox" bind:checked={repair} /> Repair until no words are missing, also in lines found on the way{estimate.usd_complete_max ? ` (at most $${maxUsd} in total)` : ''}</label></div>
         {/if}
         <div class="row">
           <button disabled={jobId !== null || checkErrors > 0}

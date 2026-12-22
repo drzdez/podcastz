@@ -1,12 +1,16 @@
 """TTS providers (OpenAI, ElevenLabs) and segment generation with progress callbacks."""
 import json
 import os
+import re
+import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 
 from . import PodcastzError
 from . import secrets_store
+from .audio import join
 from .pricing import PRICING, model_info, provider
 from .project import done
 
@@ -116,6 +120,40 @@ def regenerate(p, plan, indexes, on_progress=None):
             sent += len(txt)
         if on_progress:
             on_progress(n + 1, len(indexes), sent)
+    return sent
+
+
+def add_missing(p, plan, i, missing):
+    """Record the phrase that line i leaves out on its own and join it to the recording; returns characters sent.
+
+    A phrase missing in the middle needs the text around it recorded anew. Returns 0 when it cannot be done.
+    """
+    who, text, voice, seg = plan[i]
+    text = unicodedata.normalize('NFC', text)
+    m = re.search(r'\W+'.join(re.escape(w) for w in missing.split()), text)
+    if not m:
+        return 0
+    end = m.end() + len(re.match(r'\W*', text[m.end():]).group())
+    before, phrase, after = text[:m.start()].strip(), text[m.start():end].strip(), text[end:].strip()
+    before = before if re.search(r'\w', before) else ''
+    if not before and not after:
+        return 0
+    with tempfile.TemporaryDirectory() as tmp:
+        files, sent = [], 0
+        for n, (part, prev, nxt) in enumerate(((before, '', phrase), (phrase, before, after), (after, phrase, ''))):
+            if not part:
+                continue
+            if part != phrase and not (before and after):
+                files.append(seg)  # the recording holds all but the phrase
+                continue
+            f = os.path.join(tmp, f'{n}.mp3')
+            synthesize(p, who, voice, part, prev, nxt, f)
+            files.append(f)
+            sent += len(part)
+        joined = os.path.join(os.path.dirname(seg), os.path.basename(seg)[:-4] + '.joined.mp3')
+        join(p, files, joined)
+        os.replace(joined, seg)
+    drop_normalized(p, seg)
     return sent
 
 

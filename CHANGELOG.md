@@ -2,6 +2,11 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.15 – 2026-12-22
+
+- Audio: *Do everything* has a checkbox *Repair until no words are missing*. A line in which the voice leaves words out again, also one found on the way, is recorded once more; if that does not help, the missing words are recorded separately and joined to it. It always ends: a line gets at most three recordings, then it stays red, and the highest possible price is shown before the start. In the CLI it is `podcastz build --complete --repair`.
+- Audio: *Do everything* is shown also when only one kind of work is left.
+
 ## 0.1.14 – 2026-12-22
 
 - Audio: the steps the audio still needs (missing lines, faulty lines, check of the recordings) are together below the table of episodes, each with its explanation, and *Do everything* is right under them, with the progress and *Cancel*.

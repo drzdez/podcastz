@@ -36,6 +36,16 @@ def duration(path):
         return 0.0
 
 
+def join(p, parts, out):
+    """Join recordings of parts of one line, evened out in loudness, with a short pause between them."""
+    a = p.cfg['audio']
+    chains = [f'[{i}:a]loudnorm={a["loudnorm"]},aresample={a["sample_rate"]},aformat=channel_layouts=mono'
+              + (',apad=pad_dur=0.25' if i < len(parts) - 1 else '') + f'[p{i}]' for i in range(len(parts))]
+    labels = ''.join(f'[p{i}]' for i in range(len(parts)))
+    ffmpeg(*[x for f in parts for x in ('-i', f)], '-filter_complex',
+           ';'.join(chains) + f';{labels}concat=n={len(parts)}:v=0:a=1', '-codec:a', 'libmp3lame', '-b:a', '128k', out)
+
+
 def wav_seconds(path):
     with wave.open(path, 'rb') as w:
         return w.getnframes() / w.getframerate()

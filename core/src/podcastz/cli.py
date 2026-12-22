@@ -29,6 +29,7 @@ import getpass
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 from . import PodcastzError, __version__, secrets_store, sources, verify
@@ -37,7 +38,7 @@ from .audio import ENCODING, duration, mix, mix_episode
 from .check import check_project
 from .pricing import LANGS, PRICING, chars_per_hour, cost, cost_per_hour, fmt_hours, quote, rate_label
 from .project import STAGES, Project, create, data_home, done, load_json, save_json
-from .tts import generate, list_voices, regenerate
+from .tts import add_missing, generate, list_voices, regenerate
 
 JSON = False
 
@@ -278,15 +279,19 @@ def cmd_estimate(a):
                      'lines_to_generate': len(missing), 'usd_to_generate': round(cost(new, model, p.lang), 2),
                      'status': audio_status(p, md, len(missing)),
                      'faulty': len(faulty), 'unchecked': sum(1 for _, r in checks if not r),
+                     'faulty_chars': sum(len(t) for t in faulty),
+                     'unchecked_chars': sum(len(t) for t, r in checks if not r),
                      'usd_faulty': cost(sum(len(t) for t in faulty), model, p.lang),
                      'est_min': round(chars / cph * 60, 1), 'audio_min': audio_minutes(p, md) or 0})
     tc, tn = sum(r['chars'] for r in rows), sum(r['to_generate'] for r in rows)
     ta = sum(r['audio_min'] for r in rows)
+    tf, tu = sum(r.pop('faulty_chars') for r in rows), sum(r.pop('unchecked_chars') for r in rows)
     total = {'project': p.slug, 'title': p.cfg['title'], 'language': p.lang, 'model': model,
              'rate': rate_label(model), 'chars_per_hour': cph, 'episodes': rows, 'chars': tc, 'to_generate': tn,
              'est_hours': round(tc / cph, 3), 'usd_total': round(cost(tc, model, p.lang), 2),
              'usd_to_generate': round(cost(tn, model, p.lang), 2),
              'usd_per_hour': round(cost_per_hour(model, p.lang), 2), 'audio_min': round(ta, 1),
+             'usd_complete_max': cost(complete_limit(tn, tf, tu), model, p.lang),
              'check_ready': verify.model_ready(), 'check_download': verify.MODEL_BYTES}
     if JSON:
         out(total)
@@ -404,8 +409,9 @@ def cmd_sample(a):
 def cmd_build(a):
     """Generate missing lines and assemble the episodes; with --complete everything the audio still needs.
 
-    --complete also generates lines with missing words again and checks lines not checked yet. It pays only for
-    what is known at the start: a line found faulty on the way is reported, not generated again.
+    --complete also generates lines known to miss words again (once) and checks lines not checked yet. With --repair
+    lines that still miss words, also those found on the way, are repaired (see repair); the end is certain: every
+    line gets at most three recordings, and all together never cost more than complete_limit.
     """
     p = Project(a.project)
     p.require_audio_config()
@@ -418,19 +424,23 @@ def cmd_build(a):
                  or audio_status(p, md, sum(not done(s) for *_, s in pl)) != 'current'
                  or any(not known.get(s) for *_, s in pl)}
     new = sum(len(t) for pl in plans.values() for _, t, _, s in pl if not done(s))
-    new += sum(len(plans[md][i][1]) for md in plans for i in again.get(md, []))
+    faulty = sum(len(plans[md][i][1]) for md in plans for i in again.get(md, []))
+    unchecked = sum(len(t) for pl in plans.values() for _, t, _, s in pl if done(s) and a.complete and not known.get(s))
+    limit = complete_limit(new, faulty, unchecked)
+    new += faulty
     model = p.tts['model']
     usd = round(cost(new, model, p.lang), 2)
-    say(f'{len(plans)} episodes; {new:,} chars to generate ~ ${usd:.2f} ({model})',
+    say(f'{len(plans)} episodes; {new:,} chars to generate ~ ${usd:.2f} ({model})'
+        + (f', at most ${cost(limit, model, p.lang):.2f} with repairs' if a.complete and a.repair else ''),
         {'event': 'plan', 'episodes': len(plans), 'to_generate': new, 'usd': usd, 'model': model})
-    if a.dry_run or (new and not confirm('Generate?', a.yes)):
+    if a.dry_run or ((new or (a.complete and a.repair and limit)) and not confirm('Generate?', a.yes)):
         return
     if a.complete and plans:
         try:
             prepare_check(a.yes)
         except (PodcastzError, OSError) as e:  # the audio can be finished without the check
             say(f'Recordings are not checked: {e}', {'event': 'log', 'message': f'Recordings are not checked: {e}'})
-    sent, failed = 0, 0
+    sent, failed, planned = 0, 0, new
     for md, plan in plans.items():
         ep = md[:-3]
 
@@ -443,6 +453,7 @@ def cmd_build(a):
         check = [i for i, _ in fresh]
         if a.complete:
             check = [i for i, (*_, seg) in enumerate(plan) if i in again[md] or not known.get(seg)]
+        planned -= sum(len(plan[i][1]) for i in {*again.get(md, []), *(i for i, _ in fresh)})
         try:
             if again.get(md):
                 sent += regenerate(p, plan, again[md], on_progress=progress)
@@ -453,7 +464,10 @@ def cmd_build(a):
             failed += 1
             say(f'\nFAIL {ep}: {e}', {'event': 'error', 'episode': ep, 'message': str(e)})
             continue
-        check_new(p, md, plan, check)
+        if a.complete and a.repair:
+            sent += repair(p, md, plan, check, limit - sent - planned)
+        else:
+            check_new(p, md, plan, check)
         if a.complete and audio_status(p, md, 0) == 'current':
             say(f'OK   {ep}: checked', {'event': 'episode', 'episode': ep, 'file': p.path('audio', ep + '.mp3'), 'seconds': 0})
             continue
@@ -477,7 +491,42 @@ def check_new(p, md, plan, indexes):
             say(str(e), {'event': 'log', 'message': str(e)})
 
 
-def check_lines(p, md, plan, indexes, known=None):
+def complete_limit(new, faulty, unchecked):
+    """The most characters build --complete --repair sends: a faulty line up to three times, and a reserve for
+    faults found in new and unchecked lines (about one line in forty)."""
+    return new + 3 * faulty + ((new + unchecked) // 10 + 1000 if new or unchecked else 0)
+
+
+def repair(p, md, plan, indexes, budget):
+    """Check lines and fix those with missing words: record the line once more, and when words are still missing,
+    record just them and join them to the line. Sends at most `budget` characters; returns characters sent."""
+    if not indexes or not (verify.model_ready() and verify.supported()):
+        return 0
+    known, sent, ep = verify.Results(p), 0, md[:-3]
+
+    def missing(i):
+        return (known.get(plan[i][3]) or {}).get('missing')
+    try:
+        check_lines(p, md, plan, indexes, known, report=False)
+        for i in indexes:
+            for again in (True, False):
+                if not missing(i) or len(plan[i][1]) > budget - sent:
+                    break
+                note = (f'{ep} line {i + 1}: "{missing(i)}" is missing, '
+                        + ('recording the line again' if again else 'recording the missing words separately'))
+                say('  ' + note, {'event': 'log', 'message': note})
+                sent += regenerate(p, plan, [i]) if again else add_missing(p, plan, i, missing(i))
+                check_lines(p, md, plan, [i], known, report=False)
+    except (PodcastzError, OSError, subprocess.CalledProcessError) as e:  # never spoils a paid build
+        say(str(e), {'event': 'log', 'message': f'{ep}: {e}'})
+    for i in indexes:
+        if missing(i):
+            say(f'  {ep} line {i + 1}: not spoken: "{missing(i)}"',
+                {'event': 'faulty', 'episode': ep, 'line': i + 1, 'missing': missing(i)})
+    return sent
+
+
+def check_lines(p, md, plan, indexes, known=None, report=True):
     """Transcribe lines (0-based) and report those with missing words; returns their number."""
     known, faulty = known or verify.Results(p), 0
     try:
@@ -486,6 +535,7 @@ def check_lines(p, md, plan, indexes, known=None):
             missing = known.check(seg, text, p.lang)['missing']
             if missing:
                 faulty += 1
+            if missing and report:
                 say(f'  {md[:-3]} line {i + 1}: not spoken: "{missing}"',
                     {'event': 'faulty', 'episode': md[:-3], 'line': i + 1, 'missing': missing})
             if JSON:
@@ -928,6 +978,8 @@ def main(argv=None):
     s.add_argument('--dry-run', action='store_true')
     s.add_argument('--complete', action='store_true',
                    help='also generate lines with missing words again and check lines not checked yet')
+    s.add_argument('--repair', action='store_true',
+                   help='with --complete: repair lines that still miss words (at most three recordings of a line)')
     s.add_argument('--yes', action='store_true', help='do not ask before spending credits')
     s = cmd('verify', cmd_verify, episodes=True)
     s.add_argument('--all', action='store_true', help='also lines checked before')
