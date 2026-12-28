@@ -28,7 +28,7 @@ def write(p, name, text):
 
 @pytest.fixture
 def project(tmp_path):
-    return create(str(tmp_path / 'how-dns-works'), language_code='en')
+    return create(str(tmp_path / 'how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
 
 
 def test_create_layout(project):
@@ -83,7 +83,7 @@ def test_state_roundtrip(project):
 
 
 def test_pricing():
-    assert cost(1000, 'eleven_multilingual_v2', 'cs') == pytest.approx(0.10)
+    assert cost(1000, 'eleven_multilingual_v2', 'cs') == pytest.approx(0.08)
     q = quote('cs', 'gpt-4o-mini-tts', 1)
     assert q['usd'] == pytest.approx(0.90)
 

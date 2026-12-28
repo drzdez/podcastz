@@ -22,6 +22,7 @@ MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + MODEL
 MODEL_SHA256 = '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2'
 MODEL_BYTES = 574041195
 MIN_RUN = 3  # words missing in a row; shorter runs are mostly mishearing
+RULES = 2  # raise when missing_words changes: stored transcripts are then compared again
 NUMBER_RUN = 7  # next to a number written in digits ("1890" is four words in the script)
 
 
@@ -99,7 +100,8 @@ def words(text):
 def missing_words(text, heard):
     """The words of the script (as a phrase) that the recording leaves out, or '' when it is complete.
 
-    Words are aligned by similarity, so a misheard word is not a missing one.
+    Words are aligned by similarity, so a misheard word is not a missing one. At the end of the line, where the
+    voice leaves words out most often, a single word is enough.
     """
     a, b = words(text), words(heard)
     original = re.findall(r'\w+', unicodedata.normalize('NFC', text))
@@ -141,11 +143,19 @@ def missing_words(text, heard):
             k += 1
         around = [b[p[2]] for p in path[max(0, start - 2):start] + path[k:k + 2] if p[0] != 'd']
         need = NUMBER_RUN if any(w.isdigit() or sum(c.isdigit() for c in w) > 1 for w in around) else MIN_RUN
+        if k == len(path) and need == MIN_RUN and not _run_together(a, path[start][1], b):
+            need = 1
         if k - start >= need and k - start > best[1] - best[0]:
             best = (path[start][1], path[start][1] + k - start)
     if best == (0, 0):
         return ''
     return ' '.join((original if len(original) == n else a)[best[0]:best[1]])
+
+
+def _run_together(a, start, b):
+    """The last words of the script are heard as one: "C.I.P." as "CIP"."""
+    return any(difflib.SequenceMatcher(None, ''.join(a[i:]), b[-1], autojunk=False).ratio() > 0.75
+               for i in range(max(0, start - 3), start + 1))
 
 
 # ---------- results ----------
@@ -161,6 +171,22 @@ class Results:
     def __init__(self, p):
         self.file = p.path('cache', 'verify.json')
         self.data = load_json(self.file) if os.path.isfile(self.file) else {}
+        if any(r.get('rules') != RULES for r in self.data.values()):
+            self._compare_again(p)
+
+    def _compare_again(self, p):
+        """Apply the current rules to transcripts stored by an older version; nothing is transcribed."""
+        try:
+            lines = [(seg, text) for md in p.episodes() for _, text, _, seg in p.plan(md)]
+        except PodcastzError:
+            return
+        fresh = {}
+        for seg, text in lines:
+            r = self.get(seg)
+            if r:
+                fresh[self.key(seg)] = {**r, 'missing': missing_words(text, r['heard']), 'rules': RULES}
+        self.data = fresh  # without the lines that are no longer in the scripts
+        self.save()
 
     @staticmethod
     def key(segment):
@@ -174,7 +200,7 @@ class Results:
 
     def check(self, segment, text, language):
         heard = transcribe(segment, language)
-        r = {'missing': missing_words(text, heard), 'heard': heard, 'stamp': _stamp(segment)}
+        r = {'missing': missing_words(text, heard), 'heard': heard, 'stamp': _stamp(segment), 'rules': RULES}
         self.data[self.key(segment)] = r
         return r
 

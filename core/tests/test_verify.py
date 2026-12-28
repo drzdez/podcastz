@@ -19,7 +19,7 @@ MODERATOR: Thank you.
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    p = create(str(tmp_path / 'how-dns-works'), language_code='en')
+    p = create(str(tmp_path / 'how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
     with open(p.path('text', '01-dns.md'), 'w', encoding='utf-8') as f:
         f.write(SCRIPT)
     for *_, seg in p.plan('01-dns.md'):
@@ -41,9 +41,26 @@ def project(tmp_path, monkeypatch):
     ('It is an em one hundred thirty four gun.', 'It is an M134 gun.', ''),
     ('Příliš žluťoučký kůň. Úpěl ďábelské ódy.', 'Příliš žluťoučký kůň.', 'Úpěl ďábelské ódy'),
     ('Thank you.', '', 'Thank you.'),
+    ('The guest is a gunsmith again. Good morning.', 'The guest is a gunsmith again.', 'Good morning'),
+    ('They are called cartridges.', 'They are called.', 'cartridges'),
+    ('It is tested by C.I.P.', 'It is tested by CIP.', ''),
+    ('It is like a grain of sand.', 'It is like a grain ofsand.', ''),
+    ('It is a very good server.', 'It is a server.', ''),
 ])
 def test_missing_words(text, heard, missing):
     assert missing_words(text, heard) == missing
+
+
+def test_stored_transcripts_follow_new_rules(project, monkeypatch):
+    seg = project.plan('01-dns.md')[1][3]
+    monkeypatch.setattr(verify, 'transcribe', lambda s, lang: 'A resolver. It asks the other servers for.')
+    results = Results(project)
+    results.check(seg, project.plan('01-dns.md')[1][1], 'en')
+    results.data[Results.key(seg)].update(missing='')
+    del results.data[Results.key(seg)]['rules']
+    results.save()
+    monkeypatch.setattr(verify, 'transcribe', None)  # nothing is transcribed again
+    assert Results(project).get(seg)['missing'] == 'you'
 
 
 def test_same_line_in_two_episodes_is_two_recordings(project, monkeypatch):

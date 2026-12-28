@@ -1,40 +1,95 @@
 <script lang="ts">
-  // Choose the text-to-speech model and the voice of each speaker (pattern from another personal app:
-  // known models grouped by provider, each with its price and key state, live lists where the
-  // provider has them, and "other…" for anything not listed).
+  // Choose the text-to-speech model and the voices: known models grouped by provider, each with its price and
+  // key state; the voice of every speaker, also for single episodes; the price and a sample before anything is saved.
+  import { untrack } from 'svelte';
   import { cli } from './api';
+  import VoicePicker, { type Voice } from './VoicePicker.svelte';
 
-  interface Model { id: string; provider: string; note: string; rate: string; usd_per_hour: number | null; instructions: boolean; default: boolean }
+  interface Model { id: string; provider: string; note: string; rate: string; usd_per_hour: number | null; instructions: boolean; default: boolean; ends?: string | null }
   interface Provider { key: string | null; voices: string[] | null; note: string }
-  interface Info { speakers: string[]; voices: Record<string, string | null>; tts: { provider: string; model: string }; language?: string | null }
-  interface Props { project: string; cwd: string; disabled?: boolean; onSaved: () => void }
-  let { project, cwd, disabled = false, onSaved }: Props = $props();
+  type BySpeaker = Record<string, string | null>;
+  interface Info {
+    speakers: string[]; voices: BySpeaker; tts: { provider: string; model: string }; language?: string | null;
+    episode_voices: Record<string, BySpeaker>; voice_sets: Record<string, { voices: BySpeaker; episodes: Record<string, BySpeaker> }>;
+    pronunciation: Record<string, string>; instructions: boolean;
+  }
+  interface Quote { lines: number; chars: number; lines_to_generate: number; usd: number; usd_max: number; usd_sample: number; without_voice: string[] }
+  export interface Sample { label: string; url: string }
+  interface Props {
+    project: string; cwd: string; disabled?: boolean; blocked?: boolean; samples: Sample[];
+    onSaved: () => Promise<unknown> | void;
+    onSample: (args: string[], question: string) => void;
+    onRecord: () => void;
+  }
+  let { project, cwd, disabled = false, blocked = false, samples, onSaved, onSample, onRecord }: Props = $props();
 
-  const OTHER = '__other__';
   let models = $state<Model[]>([]);
   let providers = $state<Record<string, Provider>>({});
   let info = $state<Info | null>(null);
   let model = $state('');
-  let voices = $state<Record<string, string>>({});
-  let otherVoice = $state<Record<string, string>>({});
-  let liveVoices = $state<Record<string, { id: string; name: string; languages: string[]; gender?: string }[]>>({});
+  /** The usual voice of each speaker, and the voice of each speaker in each episode (NN). */
+  let usual = $state<Record<string, string>>({});
+  let picks = $state<Record<string, Record<string, string>>>({});
+  let table = $state('');
+  let liveVoices = $state<Record<string, { id: string; name: string; languages: string[]; gender?: string; preview?: string }[]>>({});
+  let quote = $state<Quote | null>(null);
+  let sampleEpisode = $state('');
   let msg = $state('');
   let saving = $state(false);
+  let select = $state<HTMLSelectElement>();
 
-  const provider = $derived(models.find((m) => m.id === model)?.provider ?? info?.tts.provider ?? '');
+  const chosen = $derived(models.find((m) => m.id === model));
+  const provider = $derived(chosen?.provider ?? info?.tts.provider ?? '');
   const groups = $derived([...new Set(models.map((m) => m.provider))].map((p) => ({ provider: p, items: models.filter((m) => m.provider === p) })));
-  const voiceOptions = $derived.by(() => {
+  const options = $derived.by((): Voice[] => {
     const fixed = providers[provider]?.voices;
     if (fixed) return fixed.map((v) => ({ id: v, label: v }));
-    return (liveVoices[provider] ?? []).map((v) => ({ id: v.id, label: `${v.name}${v.gender ? ' · ' + v.gender : ''}${v.languages.length ? ' · ' + v.languages.join(', ') : ''}` }));
+    return (liveVoices[provider] ?? []).map((v) => ({ id: v.id, preview: v.preview,
+      label: `${v.name}${v.gender ? ' · ' + v.gender : ''}${v.languages.length ? ' · ' + v.languages.join(', ') : ''}` }));
   });
-  const changed = $derived(!!info && (model !== info.tts.model || info.speakers.some((s) => voiceValue(s) !== (info!.voices[s] ?? ''))));
+  const episodes = $derived(Object.keys(info?.episode_voices ?? {}).sort());
+  const tableText = (t: Record<string, string>) => Object.entries(t).map(([k, v]) => `${k} = ${v}`).join('\n');
+  const nn = (episode: string) => episode.slice(0, 2);
 
-  function voiceValue(s: string) { return voices[s] === OTHER ? (otherVoice[s] ?? '').trim() : voices[s] ?? ''; }
+  /** Episodes that share a speaker's present voice are changed together: "HOST · cedar in 02–13". */
+  const parts = $derived.by(() => {
+    if (!info) return [];
+    return info.speakers.flatMap((speaker) => {
+      const by = new Map<string, string[]>();
+      for (const e of episodes) {
+        const v = info!.episode_voices[e][speaker] ?? '';
+        by.set(v, [...(by.get(v) ?? []), nn(e)]);
+      }
+      if (!by.size) by.set(info!.voices[speaker] ?? '', []);
+      return [...by].map(([now, eps]) => ({ speaker, now, eps, only: by.size === 1 }));
+    });
+  });
+  type Part = { speaker: string; now: string; eps: string[]; only: boolean };
+
+  const newModel = $derived(!!info && model !== info.tts.model);
+  const tableChanged = $derived(!!info && table.trim() !== tableText(info.pronunciation).trim());
+  const voicesChanged = $derived(!!info && (info.speakers.some((s) => (usual[s] ?? '') !== (info!.voices[s] ?? ''))
+    || episodes.some((e) => info!.speakers.some((s) => (picks[nn(e)]?.[s] ?? '') !== (info!.episode_voices[e][s] ?? '')))));
+  const changed = $derived(newModel || voicesChanged || tableChanged);
+  const hasKey = $derived(!!providers[provider]?.key);
+  const ending = $derived(models.find((m) => m.id === info?.tts.model && m.ends));
+
+  const price = (usd: number) => (usd < 0.01 ? 'less than $0.01' : `about $${usd.toFixed(2)}`);
+  const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const name = (p: string) => ({ openai: 'OpenAI', elevenlabs: 'ElevenLabs' })[p] ?? p;
+  function ranges(eps: string[]) {
+    const out: string[] = [];
+    for (let i = 0; i < eps.length; i++) {
+      let j = i;
+      while (j + 1 < eps.length && Number(eps[j + 1]) === Number(eps[j]) + 1) j++;
+      out.push(j > i + 1 ? `${eps[i]}–${eps[j]}` : eps.slice(i, j + 1).join(', '));
+      i = j;
+    }
+    return out.join(', ');
+  }
   function label(m: Model) {
-    const price = m.usd_per_hour !== null ? `$${m.usd_per_hour.toFixed(2)} per audio hour` : m.rate;
-    const key = providers[m.provider]?.key ? '' : ' · no key';
-    return `${m.default ? '★ ' : ''}${m.id} — ${price}${m.note ? ' · ' + m.note : ''}${key}`;
+    const cost = m.usd_per_hour !== null ? `$${m.usd_per_hour.toFixed(2)} per audio hour` : m.rate;
+    return `${m.default ? '★ ' : ''}${m.id} — ${cost}${m.note ? ' · ' + m.note : ''}${m.ends ? ' · ends ' + day(m.ends) : ''}${providers[m.provider]?.key ? '' : ' · no key'}`;
   }
 
   async function load() {
@@ -43,82 +98,185 @@
       models = r.models; providers = r.providers;
       info = await cli<Info>(['info', project], cwd);
       model = info.tts.model;
-      setVoices(info.voices);
+      table = tableText(info.pronunciation);
+      present();
       msg = '';
     } catch (e) { msg = String((e as Error).message ?? e); }
   }
 
-  function setVoices(current: Record<string, string | null>) {
-    const opts = new Set(voiceOptions.map((o) => o.id));
-    const v: Record<string, string> = {}, o: Record<string, string> = {};
-    for (const s of info?.speakers ?? []) {
-      const cur = current[s] ?? '';
-      if (!cur || opts.has(cur)) v[s] = cur; else { v[s] = OTHER; o[s] = cur; }
-    }
-    voices = v; otherVoice = o;
+  /** The voices saved now. */
+  function present() {
+    usual = Object.fromEntries(info!.speakers.map((s) => [s, info!.voices[s] ?? '']));
+    picks = Object.fromEntries(episodes.map((e) => [nn(e), Object.fromEntries(info!.speakers.map((s) => [s, info!.episode_voices[e][s] ?? '']))]));
   }
+
+  /** Another provider has other voices: those used with it before, else none yet. */
+  function pickModel(id: string) {
+    if (!info) return;
+    const before = provider;
+    model = id;
+    if (provider === before) return;
+    if (provider === info.tts.provider) return present();
+    const kept = info.voice_sets[provider];
+    usual = Object.fromEntries(info.speakers.map((s) => [s, kept?.voices[s] ?? '']));
+    picks = Object.fromEntries(episodes.map((e) => [nn(e), Object.fromEntries(info!.speakers.map((s) => [s, kept?.episodes[nn(e)]?.[s] ?? kept?.voices[s] ?? '']))]));
+  }
+
+  function anotherModel() {
+    const other = models.find((m) => m.default && m.id !== info?.tts.model) ?? models.find((m) => m.id !== info?.tts.model && !m.ends);
+    if (other) pickModel(other.id);
+    select?.focus();
+  }
+
+  function partVoice(p: Part) {
+    if (!p.eps.length) return usual[p.speaker] ?? '';
+    const v = new Set(p.eps.map((e) => picks[e]?.[p.speaker] ?? ''));
+    return v.size === 1 ? [...v][0] : '';
+  }
+  function pickPart(p: Part, voice: string) {
+    for (const e of p.eps) picks[e][p.speaker] = voice;
+    if (p.only || (p.now && p.now === info!.voices[p.speaker])) usual[p.speaker] = voice;
+  }
+
+  /** The choice as arguments for configure and sample. */
+  const args = $derived.by(() => {
+    if (!info) return [];
+    const a = newModel ? ['--model', model] : [];
+    for (const s of info.speakers) if (usual[s]) a.push('--voice', `${s}=${usual[s]}`);
+    for (const e of episodes) for (const s of info.speakers) {
+      const v = picks[nn(e)]?.[s] ?? '';
+      a.push('--episode-voice', `${nn(e)}:${s}=${v === usual[s] ? '' : v}`);
+    }
+    if (tableChanged) a.push('--pronunciation', JSON.stringify(Object.fromEntries(table.split('\n').filter((l) => l.includes('='))
+      .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]))));
+    return a;
+  });
+  $effect(() => {
+    const a = args;
+    if (!changed) { quote = null; return; }
+    const t = setTimeout(() => {
+      cli<Quote>(['configure', project, ...a, '--dry-run'], cwd)
+        .then((q) => { if (a === untrack(() => args)) quote = q; })
+        .catch((e) => (msg = String((e as Error).message ?? e)));
+    }, 300);
+    return () => clearTimeout(t);
+  });
 
   // live voice lists for providers without a fixed list (needs that provider's key)
   $effect(() => {
     const p = provider;
     if (!p || providers[p]?.voices || liveVoices[p] || !providers[p]?.key) return;
-    cli<{ voices: { id: string; name: string; languages: string[]; gender?: string }[] }>(['voices', p], cwd)
-      .then((r) => { liveVoices = { ...liveVoices, [p]: r.voices }; if (info) setVoices(info.voices); })
-      .catch((e) => (msg = `Cannot list ${p} voices: ${(e as Error).message ?? e}`));
+    cli<{ voices: (typeof liveVoices)[string] }>(['voices', '--provider', p, ...(info?.language ? ['--prefer', info.language] : [])], cwd)
+      .then((r) => (liveVoices = { ...liveVoices, [p]: r.voices }))
+      .catch((e) => (msg = `Cannot list ${name(p)} voices: ${(e as Error).message ?? e}`));
   });
 
-  async function save() {
-    if (!info) return;
+  async function save(): Promise<boolean> {
     saving = true;
     try {
-      const args = ['configure', project];
-      if (model !== info.tts.model) args.push('--model', model);
-      for (const s of info.speakers) {
-        const v = voiceValue(s);
-        if (v && v !== (info.voices[s] ?? '')) args.push('--voice', `${s}=${v}`);
-      }
-      const r = await cli<{ changed: string[] }>(args, cwd);
-      msg = r.changed.length ? `Saved: ${r.changed.join(', ')}` : 'Nothing changed.';
+      const r = await cli<{ changed: string[] }>(['configure', project, ...args], cwd);
       await load();
-      onSaved();
-    } catch (e) { msg = String((e as Error).message ?? e); }
+      msg = r.changed.length ? `Saved: ${r.changed.slice(0, 4).join(', ')}${r.changed.length > 4 ? ', …' : ''}` : 'Nothing changed.';
+      await onSaved();
+      return true;
+    } catch (e) { msg = String((e as Error).message ?? e); return false; }
     finally { saving = false; }
   }
 
-  $effect(() => { project; cwd; load(); });
+  async function saveAndRecord() {
+    if (!quote || !confirm(`Record ${quote.lines_to_generate} lines with ${model}?\n\nPrice: ${price(quote.usd)}, at most $${quote.usd_max.toFixed(2)} with repairs of missing words.\n\n`
+      + 'The audio of an episode is replaced when its new recording is complete. The present recordings are kept, so switching back costs nothing.')) return;
+    if (await save()) onRecord();
+  }
+
+  $effect(() => { project; cwd; untrack(load); });
 </script>
 
 {#if info}
   <div class="voices">
+    {#if ending}
+      <p class="ends"><strong>{name(ending.provider)} switches {ending.id} off on {day(ending.ends!)}.</strong>
+        The recordings you have stay, but lines changed after that day cannot be generated with it.</p>
+    {/if}
     <label class="model">Voice model
-      <select bind:value={model} {disabled}>
+      <select bind:this={select} value={model} {disabled} onchange={(e) => pickModel(e.currentTarget.value)}>
         {#each groups as g}
-          <optgroup label={g.provider === 'openai' ? 'OpenAI' : g.provider === 'elevenlabs' ? 'ElevenLabs' : g.provider}>
+          <optgroup label={name(g.provider)}>
             {#each g.items as m}<option value={m.id}>{label(m)}</option>{/each}
           </optgroup>
         {/each}
       </select>
     </label>
-    {#if provider && !providers[provider]?.key}
-      <small class="warn">No {provider} key yet: add it in Settings to generate with this model.</small>
+    {#if provider && !hasKey}
+      <small class="warn">No {name(provider)} key yet: add it in Settings to see its voices and to generate with this model.</small>
     {/if}
     <div class="speakers">
-      {#each info.speakers as s}
-        <label>{s}
-          <select bind:value={voices[s]} {disabled}>
-            <option value="">choose a voice…</option>
-            {#each voiceOptions as o}<option value={o.id}>{o.label}</option>{/each}
-            <option value={OTHER}>other (voice ID)…</option>
-          </select>
-          {#if voices[s] === OTHER}<input placeholder="voice ID" bind:value={otherVoice[s]} {disabled} />{/if}
-        </label>
+      {#each parts as p (p.speaker + p.now)}
+        <label>{p.speaker}{#if !p.only}<small> · episodes {ranges(p.eps)}{newModel && p.now ? `, now ${p.now}` : ''}</small>{/if}
+          <VoicePicker value={partVoice(p)} {options} {disabled} onpick={(v) => pickPart(p, v)}
+            empty={new Set(p.eps.map((e) => picks[e]?.[p.speaker])).size > 1 ? 'different by episode' : undefined} /></label>
       {/each}
     </div>
-    <div class="row">
-      <button class="primary" disabled={disabled || !changed || saving} onclick={save}>Save voices</button>
-      {#if changed}<button onclick={load}>Undo</button>{/if}
-      <small>{msg || 'Changing the model or a voice generates the affected lines again (and pays for them) at the next Generate audio; the price below updates after saving.'}</small>
-    </div>
+    {#if episodes.length > 1}
+      <details>
+        <summary>Voices in single episodes</summary>
+        <table>
+          <thead><tr><th>Episode</th>{#each info.speakers as s}<th>{s}</th>{/each}</tr></thead>
+          <tbody>
+            {#each episodes as e}
+              <tr><td>{e}</td>{#each info.speakers as s}<td><VoicePicker value={picks[nn(e)]?.[s] ?? ''} {options} {disabled}
+                onpick={(v) => (picks[nn(e)][s] = v)} /></td>{/each}</tr>
+            {/each}
+          </tbody>
+        </table>
+      </details>
+    {/if}
+    {#if chosen && !chosen.instructions}
+      <details open={newModel && info.instructions && !table.trim()}>
+        <summary>How to read abbreviations</summary>
+        {#if info.instructions && !table.trim()}
+          <p class="warn"><small>{model} takes no instructions, so abbreviations explained there would be read as they are written. List them here.</small></p>
+        {/if}
+        <textarea rows="5" bind:value={table} {disabled} placeholder={'One per line, for example:\nDNS = dé en es\n§ = section'}></textarea>
+        <small>Replaced only in the text sent to the voice; the scripts stay as they are.</small>
+      </details>
+    {/if}
+
+    {#if changed}
+      <div class="offer">
+        {#if quote}
+          {#if quote.lines_to_generate}<p><strong>{quote.lines_to_generate.toLocaleString()} of {quote.lines.toLocaleString()} lines to record: {price(quote.usd)}</strong>, at most ${quote.usd_max.toFixed(2)} with repairs of missing words.
+              Present audio stays until the new recording of each episode is complete, and switching back costs nothing.</p>
+          {:else}<p><strong>Nothing to pay:</strong> all lines are already recorded with this choice, the episodes are only assembled again.</p>{/if}
+          {#if quote.without_voice.length}<p class="warn">Choose a voice for: {quote.without_voice.join(', ')}.</p>{/if}
+        {:else}<p>Calculating the price…</p>{/if}
+        <div class="row">
+          <button class="primary" disabled={disabled || blocked || saving || !hasKey || !quote || !!quote.without_voice.length} onclick={saveAndRecord}>
+            {newModel ? 'Record everything with this model' : 'Save and record'}{quote ? ` – ${quote.usd ? price(quote.usd) : 'free'}` : ''}</button>
+          <button disabled={disabled || saving || !quote || !!quote.without_voice.length} onclick={save}>Only save</button>
+          <button disabled={saving} onclick={load}>Undo</button>
+        </div>
+      </div>
+    {:else}
+      <div class="row">
+        <button {disabled} onclick={anotherModel}>Record everything with another model…</button>
+        <small>{msg || 'You see the price and can listen to a sample first.'}</small>
+      </div>
+    {/if}
+    {#if changed && msg}<small class="warn">{msg}</small>{/if}
+    {#if episodes.length}
+      <div class="row">
+        <button disabled={disabled || blocked || !hasKey || !!quote?.without_voice.length || (changed && !quote)}
+          onclick={() => onSample(['-e', nn(sampleEpisode || episodes[0]), ...(changed ? args : [])],
+            quote ? `Record a sample of one or two minutes with ${model} for at most ${price(quote.usd_sample).replace('about ', '')}? Nothing is saved yet; the lines are reused if you then record everything.`
+              : 'Record a sample of one or two minutes (a few cents, free if the lines are already recorded)?')}>Sample{changed ? ' of this choice' : ''}</button>
+        <label class="from">from <select bind:value={sampleEpisode} {disabled}>
+          {#each episodes as e, i}<option value={i ? e : ''}>{e}</option>{/each}</select></label>
+      </div>
+    {/if}
+    {#each samples as s (s.url)}
+      <div class="sample"><small>{s.label}</small><audio controls src={s.url}></audio></div>
+    {/each}
   </div>
 {:else if msg}
   <p class="warn"><small>{msg}</small></p>
@@ -127,10 +285,21 @@
 <style>
   .voices { background: white; border: 1px solid #e3e6ec; border-radius: 8px; padding: 10px 14px; margin: 8px 0 12px; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
+  label.from { flex-direction: row; align-items: center; }
   .model select { max-width: 100%; }
-  .speakers { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; margin-top: 10px; }
-  select, input { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; font-size: 14px; }
+  .speakers { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 16px; margin: 10px 0; }
+  select, textarea { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; font-size: 14px; }
+  textarea { width: 100%; box-sizing: border-box; font-family: inherit; }
+  details { margin: 6px 0; font-size: 13px; color: #4b5563; }
+  summary { cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { text-align: left; padding: 3px 8px 3px 0; }
   .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .offer { margin-top: 10px; padding: 8px 12px; border-left: 3px solid #1e4fa8; background: #f3f6fc; font-size: 13px; }
+  .offer p { margin: 0 0 4px; }
+  .ends { margin: 0 0 10px; padding: 8px 12px; border-left: 3px solid #d29a1c; background: #fdf7e8; font-size: 13px; }
+  .sample { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+  .sample audio { height: 32px; flex: 1; max-width: 420px; }
   .warn { color: #8a5a00; }
   button { padding: 6px 12px; border: 1px solid #c7ccd6; border-radius: 6px; background: white; cursor: pointer; }
   button.primary { background: #1e4fa8; border-color: #1e4fa8; color: white; }

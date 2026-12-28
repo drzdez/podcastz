@@ -26,7 +26,7 @@ Run `podcastz workspace status`.
 ## 4. Text-to-speech key
 
 Run `podcastz key status`.
-- No key: the user chooses a provider (OpenAI `gpt-4o-mini-tts`, cheap; ElevenLabs `eleven_multilingual_v2`, higher quality) and stores the key **themselves**, either in the app's Settings or in their own terminal with `podcastz key set <provider>` (it prompts without echo). Never ask for the key, never let it be pasted into the conversation, never put it into a command line or a file.
+- No key: the user chooses a provider (ElevenLabs `eleven_v4`, best quality; OpenAI `gpt-4o-mini-tts`, cheap, switched off on 2027-01-06) and stores the key **themselves**, either in the app's Settings or in their own terminal with `podcastz key set <provider>` (it prompts without echo). Never ask for the key, never let it be pasted into the conversation, never put it into a command line or a file.
 - Then `podcastz key test <provider>` (no cost).
 - A key is only needed for audio; preparing scripts works without one.
 

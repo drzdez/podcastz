@@ -85,5 +85,6 @@ def check_project(ref):
         issues.extend(check_episode(p, md))
         for s in p.cfg['speakers']:
             if not (p.cfg.get('episodes', {}).get(md[:2], {}).get(s) or p.cfg.get('voices', {}).get(s)):
-                issues.append(Issue('podcast.json', 1, 'error', f'no voice for {s} in episode {md[:2]}'))
+                issues.append(Issue('podcast.json', 1, 'warning', f'no voice for {s} in episode {md[:2]} yet '
+                                                                          '(chosen in the app, tab Audio)'))
     return issues

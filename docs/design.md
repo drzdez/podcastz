@@ -143,6 +143,8 @@ The user never has to signal the app; the app reacts to file changes.
 
 Providers and prices in `core` data files (dated; verify before relying on them): ElevenLabs (per character; best quality for Czech), OpenAI `gpt-4o-mini-tts` (per audio minute, accepts pronunciation instructions), `tts-1`. Duration and cost estimates use measured characters per audio hour per language and provider; every sample and build refines them. The cache key is a hash of text, voice, model and settings, so editing one line regenerates only that line.
 
+Another model or other voices are chosen in the app's Audio tab (`podcastz configure`, with `--dry-run` for the price): the price comes first, a sample can be recorded without saving the choice (`podcastz sample --model … --voice …`), and an episode's MP3 is replaced only when its new recording is complete. The settings and voices used with the previous provider move to `voice_sets` in `podcast.json` and the old segments stay in the cache, so switching back costs nothing. Voices can differ by episode (`episodes`, `--episode-voice NN:SPEAKER=VOICE`). Models that take no instructions get abbreviations written out by the podcast's `pronunciation` table (`{"written": "spoken"}`); it changes only the text sent to the provider, and so the cache key of the lines it touches.
+
 ## 9. Distribution and updates
 
 - **Windows**: `.msi` installer (Tauri bundler) with **auto-update** through `tauri-plugin-updater`: signed update artifacts, update manifest (`latest.json`) published with GitHub Releases, the app checks on start and offers to install.

@@ -84,7 +84,7 @@ def mix(p, segments, out):
 def manifest(p, md, wavs):
     """Timing of every replica and chapter in the mixed episode (seconds from the start)."""
     lines, t = [], 0.0
-    for (who, text, _, _), wav in zip(p.plan(md), wavs):
+    for (who, text), wav in zip(p.lines(md), wavs):
         d = wav_seconds(wav)
         lines.append({'index': len(lines) + 1, 'speaker': who, 'start': round(t, 2), 'end': round(t + d, 2),
                       'text': text})
@@ -116,7 +116,6 @@ def production(p, md, seconds):
         usd = chars / 1000 * info['usd_per_1k_chars']
     with io.open(p.path('text', md), 'rb') as f:
         script_sha = hashlib.sha256(f.read().replace(b'\r\n', b'\n')).hexdigest()
-    segments_sha = hashlib.sha256('\n'.join(os.path.basename(seg) for *_, seg in plan).encode()).hexdigest()
     voices = {}
     for who, _, voice, _ in plan:
         voices.setdefault(who, voice)
@@ -124,7 +123,12 @@ def production(p, md, seconds):
             'provider': provider(model), 'model': model, 'language': p.lang, 'voices': voices,
             'tts_settings': {k: v for k, v in p.tts.items() if k not in ('model',)},
             'encoding': ENCODING, 'characters': chars, 'usd': round(usd, 4), 'prices_as_of': PRICING.get('as_of'),
-            'script_sha256': script_sha, 'segments_sha256': segments_sha}
+            'script_sha256': script_sha, 'segments_sha256': segments_sha(plan)}
+
+
+def segments_sha(plan):
+    """Fingerprint of the recordings an episode is made of."""
+    return hashlib.sha256('\n'.join(os.path.basename(seg) for *_, seg in plan).encode()).hexdigest()
 
 
 def mix_episode(p, md, out_dir=None):

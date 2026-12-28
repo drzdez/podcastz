@@ -8,14 +8,14 @@
   import { relaunch } from '@tauri-apps/plugin-process';
   import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
   import {
-    cli, job, cancelJob, setWorkspace, startupProject, openSession, keyStatus, keySet, keyDelete, getSetting, setSetting,
+    cli, job, cancelJob, audioUrl, setWorkspace, startupProject, openSession, keyStatus, keySet, keyDelete, getSetting, setSetting,
     rememberRecent, forgetRecent, projectStamp, type RecentEntry, type RepoInfo, type ProjectStamp,
     type WorkspaceStatus, type ProjectSummary, type Issue, type Source, type SourceList, type EpisodeView, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
   } from '$lib/api';
   import Help from '$lib/Help.svelte';
   import Episodes from '$lib/Episodes.svelte';
   import Sources from '$lib/Sources.svelte';
-  import VoiceSetup from '$lib/VoiceSetup.svelte';
+  import VoiceSetup, { type Sample } from '$lib/VoiceSetup.svelte';
   import { shouldCheck, shouldOffer } from '$lib/update';
   import { RELEASES, releasesSince, itemHtml, type Release } from '$lib/releaseNotes';
 
@@ -338,6 +338,16 @@
         ? `Lines that still miss words are repaired, also those found on the way.\n\nPrice in total: ${workUsd ? price(workUsd) : 'nothing if all is well'}, at most $${maxUsd}. Start?`
         : workUsd ? `Price in total: ${price(workUsd)}. Start?` : 'It costs nothing. Start?'));
   }
+  /** Samples recorded since the podcast was opened, newest first, to compare models and voices. */
+  let samples = $state<(Sample & { project: string })[]>([]);
+  async function addSample(l: JobLine) {
+    try {
+      const url = `${await audioUrl(String(l.file), slug!)}?v=${Date.now()}`;
+      const label = `${l.episode}, ${l.model}: ${Object.values(l.voices as Record<string, string>).join(', ')}`;
+      // the same episode and model is the same file, recorded over
+      samples = [{ label, url, project: slug! }, ...samples.filter((x) => x.url.split('?')[0] !== url.split('?')[0])].slice(0, 6);
+    } catch (e) { jobLog = [...jobLog, String(e)]; }
+  }
   function redoLine(episode: string, line: { index: number; text: string; usd?: number }) {
     runJob(['redo', slug!, '-e', episode.slice(0, 2), '--line', String(line.index), '--yes'],
       `Make a new recording of this line for ${price(line.usd ?? 0)}?\n\n${line.text}`);
@@ -416,7 +426,7 @@
       else if (l.event === 'done') jobLog = [...jobLog, `Finished: ${l.chars_sent} characters, ~$${l.usd}`];
       else if (l.event === 'published') jobLog = [...jobLog, `Published to ${l.target} (${(l.copied as string[]).length} files)`];
       else if (l.event === 'error') jobLog = [...jobLog, `Error ${l.episode ?? ''}: ${l.message}`];
-      else if (l.event === 'sample') jobLog = [...jobLog, `Sample ready (${l.chars_per_hour} chars/hour)`];
+      else if (l.event === 'sample') { jobLog = [...jobLog, `Sample ready (${l.chars_per_hour} chars/hour)`]; addSample(l); }
       else if (l.event === 'log' && l.message) jobLog = [...jobLog, String(l.message)];
     }, (id) => (jobId = id));
     jobId = null; progress = null; jobStep = '';
@@ -821,7 +831,10 @@
         <p class="error">Audio cannot be generated: the check found {plural(checkErrors, 'error')} in the scripts.
           <button class="link" onclick={() => showView('listen')}>Show errors</button></p>
       {/if}
-      <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} onSaved={loadProject} />
+      <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} blocked={checkErrors > 0} onSaved={loadProject}
+        samples={samples.filter((x) => x.project === slug)}
+        onSample={(args, question) => runJob(['sample', slug!, ...args, '--yes'], question)}
+        onRecord={() => runJob(['build', slug!, '--complete', '--repair', '--yes'])} />
       {#if estimate}
         {@const current = estimate.episodes.filter((e) => e.status === 'current').length}
         {@const toGen = estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0)}
@@ -886,15 +899,14 @@
               <input type="checkbox" bind:checked={repair} /> Repair until no words are missing, also in lines found on the way{estimate.usd_complete_max ? ` (at most $${maxUsd} in total)` : ''}</label></div>
         {/if}
         <div class="row">
-          <button disabled={jobId !== null || checkErrors > 0}
-            onclick={() => runJob(['sample', slug!, '--yes'], 'Generate a short voice sample (a few cents)?')}>Sample</button>
           <button disabled={jobId !== null} onclick={() => runJob(['publish', slug!])}>Publish</button>
           <button onclick={() => openPath(projectDir + '\\audio')}>Audio folder</button>
         </div>
-        {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
       {:else}
         <p><small>{estimateError || 'No estimate yet.'}</small></p>
+        {#if jobId !== null}<div class="row"><button onclick={() => cancelJob(jobId!)}>Cancel</button><span>Working…</span></div>{/if}
       {/if}
+      {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
     {/if}
     </section>
   {:else if tab === 'settings'}

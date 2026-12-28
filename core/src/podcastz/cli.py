@@ -9,7 +9,8 @@ Audio
   podcastz languages | quote --language cs --hours 1
   podcastz estimate <project> [-e 01 02]   characters, minutes, cost (total / still to generate)
   podcastz voices [--provider openai|elevenlabs] [--language cs]
-  podcastz sample <project> [-e 01] [--chars 1500] [--yes]
+  podcastz configure <project> [--model M] [--voice SPEAKER=V] [--episode-voice 01:SPEAKER=V] [--dry-run]
+  podcastz sample <project> [-e 01] [--chars 1500] [--model M --voice SPEAKER=V] [--yes]
   podcastz build <project> [-e 01] [--dry-run] [--yes]
   podcastz verify <project> [-e 01] [--all] [--yes]   find lines where the voice left out words (local, free)
   podcastz redo <project> -e 01 --line 5 | --faulty [--yes]   generate single lines again (paid)
@@ -32,15 +33,16 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, secrets_store, sources, verify
+from . import PodcastzError, __version__, secrets_store, sources, verify, voices
 from . import workspace as wsmod
-from .audio import ENCODING, duration, mix, mix_episode
+from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
 from .pricing import LANGS, PRICING, chars_per_hour, cost, cost_per_hour, fmt_hours, quote, rate_label
 from .project import STAGES, Project, create, data_home, done, load_json, save_json
-from .tts import add_missing, generate, list_voices, regenerate
+from .tts import AccountError, add_missing, generate, list_voices, regenerate
 
 JSON = False
+SAMPLE_CHARS = 1500
 
 
 def out(obj):
@@ -255,9 +257,11 @@ def audio_status(p, md, lines_new):
     if lines_new:
         return 'regenerate'
     man = mp3[:-4] + '.json'
-    if os.path.isfile(man) and load_json(man).get('production', {}).get('encoding') != ENCODING:
-        return 'mix'
-    if any(os.path.getmtime(s) > os.path.getmtime(mp3) for *_, s in p.plan(md)):
+    made = load_json(man).get('production', {}) if os.path.isfile(man) else None
+    plan = p.plan(md)
+    if made is not None and (made.get('encoding') != ENCODING or made.get('segments_sha256', segments_sha(plan)) != segments_sha(plan)):
+        return 'mix'  # also after switching back to another model or voice
+    if any(os.path.getmtime(s) > os.path.getmtime(mp3) for *_, s in plan):
         return 'mix'  # a line was generated again
     return 'mix' if os.path.getmtime(p.path('text', md)) > os.path.getmtime(mp3) else 'current'
 
@@ -311,11 +315,11 @@ def cmd_estimate(a):
 
 
 def cmd_voices(a):
-    voices = list_voices(a.provider, a.language)
+    found = list_voices(a.provider, a.language, a.prefer)
     if JSON:
-        out({'provider': a.provider, 'voices': voices})
+        out({'provider': a.provider, 'voices': found})
         return
-    for v in voices:
+    for v in found:
         print(f'{v["id"]:24}  {v["name"][:40]:40}  {",".join(v["languages"]) or "-":12}  {v.get("gender", "")}')
 
 
@@ -331,7 +335,7 @@ def cmd_models(a):
         models.append({'id': mid, 'provider': prov, 'note': m.get('note', ''), 'rate': rate_label(mid),
                        'usd_per_hour': round(cost_per_hour(mid, lang), 2) if lang else None,
                        'instructions': bool(m.get('supports_instructions')),
-                       'default': mid == PRICING['default_model']})
+                       'default': mid == PRICING['default_model'], 'ends': m.get('ends')})
     providers = {p: {'key': secrets_store.source(p), 'voices': info.get('voices') or None,
                      'note': info.get('note', '')} for p, info in PRICING['providers'].items()}
     if JSON:
@@ -346,41 +350,53 @@ def cmd_models(a):
 def cmd_configure(a):
     """Set a podcast's text-to-speech model and voices (podcast.json). Changing them means the
     affected lines are generated again (and paid again) at the next build."""
-    from .project import default_tts, default_voices
-    from .pricing import model_info
     p = Project(a.project)
-    cfg = p.cfg
-    changed = []
-    if a.model and a.model != cfg['tts'].get('model'):
-        new_prov = model_info(a.model)['provider']
-        if new_prov != cfg['tts'].get('provider'):
-            cfg['tts'] = default_tts(a.model, p.lang)
-            cfg['voices'] = default_voices(a.model, cfg['speakers'])
-            if cfg.get('episodes'):
-                cfg['episodes'] = {}
-                changed.append('per-episode voices cleared (other provider)')
-        else:
-            cfg['tts']['model'] = a.model
-        changed.append(f'model {a.model}')
-    for item in a.voice or []:
-        if '=' not in item:
-            raise PodcastzError(f'--voice expects SPEAKER=VOICE, got "{item}"')
-        who, voice = (s.strip() for s in item.split('=', 1))
-        who = who.upper()
-        if who not in cfg['speakers']:
-            raise PodcastzError(f'Unknown speaker "{who}"; speakers: {", ".join(cfg["speakers"])}')
-        if voice:
-            cfg['voices'][who] = voice
-            changed.append(f'{who} = {voice}')
+    changed = apply_choice(p, a)
+    if a.dry_run:
+        out(price_of_choice(p, changed)) if JSON else print('\n'.join(changed) or 'nothing changed')
+        return
     if changed:
-        save_json(p.path('podcast.json'), cfg)
-        emit('project', p, 'configured: ' + ', '.join(changed))
+        save_json(p.path('podcast.json'), p.cfg)
+        emit('project', p, 'configured: ' + ', '.join(changed[:5]) + (' ...' if len(changed) > 5 else ''))
     say('\n'.join(changed) or 'nothing changed',
-        {'project': p.slug, 'changed': changed, 'tts': cfg['tts'], 'voices': cfg['voices']})
+        {'project': p.slug, 'changed': changed, 'tts': p.tts, 'voices': p.cfg['voices']})
+
+
+def apply_choice(p, a):
+    """The model, voices and pronunciation given on the command line, applied to the project in memory."""
+    try:
+        table = json.loads(a.pronunciation) if a.pronunciation is not None else None
+    except ValueError:
+        raise PodcastzError('--pronunciation expects a JSON object {"written": "spoken"}') from None
+    changed = voices.choose(p.cfg, p.lang, a.model, a.voice, a.episode_voice, table)
+    p.use_config()
+    return changed
+
+
+def price_of_choice(p, changed):
+    """What the podcast costs with the chosen model and voices, before anything is saved."""
+    p.require_audio_config()
+    model, lines, chars, new, new_lines, sample, without = p.tts['model'], 0, 0, 0, 0, 0, set()
+    for md in p.episodes():
+        texts = [p.spoken(t) for _, t in p.lines(md)]
+        lines, chars = lines + len(texts), chars + sum(map(len, texts))
+        try:
+            todo = [len(t) for _, t, _, s in p.plan(md) if not done(s)]
+        except PodcastzError:
+            without |= {s for s in p.cfg['speakers'] if not (p.cfg.get('episodes', {}).get(md[:2], {}).get(s)
+                                                             or p.cfg.get('voices', {}).get(s))}
+            todo = [len(t) for t in texts]
+        new, new_lines = new + sum(todo), new_lines + len(todo)
+        sample = sample or min(SAMPLE_CHARS, sum(todo))
+    return {'project': p.slug, 'changed': changed, 'model': model, 'lines': lines, 'chars': chars,
+            'to_generate': new, 'lines_to_generate': new_lines, 'usd': round(cost(new, model, p.lang), 2),
+            'usd_max': round(cost(complete_limit(new, 0, 0), model, p.lang), 2),
+            'usd_sample': round(cost(sample, model, p.lang), 2), 'without_voice': sorted(without)}
 
 
 def cmd_sample(a):
     p = Project(a.project)
+    apply_choice(p, a)
     p.require_audio_config()
     eps = p.episodes(a.episode)
     if not eps:
@@ -397,13 +413,14 @@ def cmd_sample(a):
                            f'~ ${cost(new, p.tts["model"], p.lang):.2f}. Generate?', a.yes):
         return
     generate(p, plan)
-    res = mix(p, [s for *_, s in plan], p.path('audio', 'samples', f'sample-{md[:2]}.mp3'))
+    res = mix(p, [s for *_, s in plan], p.path('audio', 'samples', f'sample-{md[:2]}-{p.tts["model"]}.mp3'))
     d = duration(res)
     measured = round(total / (d / 3600)) if d else None
     emit('audio', p, f'sample {md[:2]} ready')
     say(f'OK   {res}: {d / 60:.1f} min; measured {measured:,} chars/hour '
         f'(languages.json {p.lang}: {chars_per_hour(p.lang, p.tts["model"]):,})',
-        {'event': 'sample', 'file': res, 'seconds': round(d, 2), 'chars_per_hour': measured})
+        {'event': 'sample', 'file': res, 'seconds': round(d, 2), 'chars_per_hour': measured, 'episode': md[:-3],
+         'model': p.tts['model'], 'voices': {who: v for who, _, v, _ in plan}})
 
 
 def cmd_build(a):
@@ -463,6 +480,8 @@ def cmd_build(a):
         except PodcastzError as e:
             failed += 1
             say(f'\nFAIL {ep}: {e}', {'event': 'error', 'episode': ep, 'message': str(e)})
+            if isinstance(e, AccountError):
+                break  # the other episodes would fail the same way
             continue
         if a.complete and a.repair:
             sent += repair(p, md, plan, check, limit - sent - planned)
@@ -617,6 +636,8 @@ def cmd_redo(a):
         except PodcastzError as e:
             failed += 1
             say(f'FAIL {ep}: {e}', {'event': 'error', 'episode': ep, 'message': str(e)})
+            if isinstance(e, AccountError):
+                break
             continue
         check_new(p, md, plan, todo)
         res = mix_episode(p, md)
@@ -771,7 +792,15 @@ def project_summary(p):
 
 def cmd_info(a):
     """Summary of one project by path or slug (also for project folders outside any workspace)."""
-    s = project_summary(Project(a.project))
+    p = Project(a.project)
+    s = project_summary(p)
+    own, usual = p.cfg.get('episodes') or {}, p.cfg.get('voices') or {}
+    s['episode_voices'] = {md[:-3]: {w: own.get(md[:2], {}).get(w) or usual.get(w) for w in s['speakers']} for md in p.episodes()}
+    s['voice_sets'] = {prov: {'voices': v.get('voices') or {}, 'episodes': v.get('episodes') or {}}
+                       for prov, v in (p.cfg.get('voice_sets') or {}).items()}
+    s['pronunciation'] = p.cfg.get('pronunciation') or {}
+    s['instructions'] = bool(p.tts.get('instructions') or any((v.get('tts') or {}).get('instructions')
+                                                              for v in (p.cfg.get('voice_sets') or {}).values()))
     say(f'{s["slug"]}: {s["title"]} ({s["language"] or "language not set"}), stage {s["state"].get("stage")}, '
         f'{s["episodes"]} episodes - {s["dir"]}', s)
 
@@ -965,14 +994,23 @@ def main(argv=None):
     s = cmd('models', cmd_models, project=False)
     s.add_argument('project', nargs='?', help='podcast folder (prices in its language)')
     s.add_argument('--language')
+    def choice(s):
+        s.add_argument('--model', help='text-to-speech model id (podcastz models)')
+        s.add_argument('--voice', action='append', metavar='SPEAKER=VOICE', help='voice of a speaker (repeatable)')
+        s.add_argument('--episode-voice', action='append', metavar='NN:SPEAKER=VOICE',
+                       help='voice in one episode (repeatable); an empty voice means the usual one')
+        s.add_argument('--pronunciation', metavar='JSON',
+                       help='{"written": "spoken"}: how models without instructions read abbreviations')
     s = cmd('configure', cmd_configure)
-    s.add_argument('--model', help='text-to-speech model id (podcastz models)')
-    s.add_argument('--voice', action='append', metavar='SPEAKER=VOICE', help='voice of a speaker (repeatable)')
+    choice(s)
+    s.add_argument('--dry-run', action='store_true', help='only say what would change and what it would cost')
     s = cmd('voices', cmd_voices, project=False)
     s.add_argument('--provider', default='openai', choices=list(PRICING['providers']))
     s.add_argument('--language')
+    s.add_argument('--prefer', metavar='LANGUAGE', help='language of the previews')
     s = cmd('sample', cmd_sample, episodes=True)
-    s.add_argument('--chars', type=int, default=1500)
+    s.add_argument('--chars', type=int, default=SAMPLE_CHARS)
+    choice(s)  # tried without saving it
     s.add_argument('--yes', action='store_true')
     s = cmd('build', cmd_build, episodes=True)
     s.add_argument('--dry-run', action='store_true')

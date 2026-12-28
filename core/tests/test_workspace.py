@@ -59,7 +59,7 @@ def test_hook_outside_workspace_is_silent(tmp_path, monkeypatch, capsys):
 
 
 def test_sources_index(ws):
-    p = create(ws.path('how-dns-works'), language_code='en')
+    p = create(ws.path('how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
     with open(p.path('sources', 'rfc1034.md'), 'w', encoding='utf-8') as f:
         f.write('# RFC 1034\n')
     s = sources.add(p, 'RFC 1034', 'https://www.rfc-editor.org/rfc/rfc1034', file='rfc1034.md', kind='standard')
@@ -73,7 +73,7 @@ def test_sources_index(ws):
 
 
 def test_source_files_and_reading(ws, capsys):
-    p = create(ws.path('how-dns-works'), language_code='en')
+    p = create(ws.path('how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
     os.makedirs(p.path('sources', 'originals'))
     with open(p.path('sources', 'rfc1034.md'), 'w', encoding='utf-8') as f:
         f.write('# RFC 1034\n\nDomain names.\n')
@@ -141,7 +141,7 @@ def test_key_set_reads_stdin_and_status_hides_value(monkeypatch, capsys, fake_va
 
 
 def test_episodes_view_with_and_without_timings(ws, capsys):
-    p = create(ws.path('how-dns-works'), language_code='en')
+    p = create(ws.path('how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
     with open(p.path('text', '01-dns.md'), 'w', encoding='utf-8') as f:
         f.write('# Episode 01 – DNS\n\n## Names\nMODERATOR: Hello there.\n<!-- note -->\nGUEST: Hi.\n'
                 '## Records\nMODERATOR: A record maps a name.\n')
@@ -204,11 +204,11 @@ def test_info_names_the_repository_a_podcast_belongs_to(tmp_path, capsys):
 
 
 def test_models_and_configure(tmp_path, capsys):
-    p = create(str(tmp_path / 'voices-test'), language_code='cs')
+    p = create(str(tmp_path / 'voices-test'), language_code='cs', model='gpt-4o-mini-tts')
     main(['--json', 'models', p.dir])
     m = json.loads(capsys.readouterr().out)
     ids = {x['id']: x for x in m['models']}
-    assert m['language'] == 'cs' and ids['gpt-4o-mini-tts']['default'] and ids['gpt-4o-mini-tts']['usd_per_hour'] > 0
+    assert m['language'] == 'cs' and ids['eleven_v4']['default'] and ids['gpt-4o-mini-tts']['ends'] == '2027-01-06' and ids['gpt-4o-mini-tts']['usd_per_hour'] > 0
     assert 'marin' in m['providers']['openai']['voices'] and m['providers']['elevenlabs']['voices'] is None
 
     assert main(['--json', 'configure', p.dir, '--voice', 'guest=coral']) == 0
@@ -249,7 +249,7 @@ def test_handoff_and_open(tmp_path, monkeypatch, capsys):
 
 
 def test_json_build_dry_run(ws, monkeypatch, capsys):
-    p = create(ws.path('how-dns-works'), language_code='en')
+    p = create(ws.path('how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
     with open(p.path('text', '01-dns.md'), 'w', encoding='utf-8') as f:
         f.write('# Episode 01 – DNS\n\nMODERATOR: Hello there.\nGUEST: Hi.\n')
     assert main(['--json', 'build', p.dir, '--dry-run']) == 0
@@ -262,7 +262,7 @@ def test_json_build_dry_run(ws, monkeypatch, capsys):
 
 
 def test_estimate_says_what_each_episode_needs(ws, monkeypatch, capsys):
-    p = create(ws.path('how-dns-works'), language_code='en')
+    p = create(ws.path('how-dns-works'), language_code='en', model='gpt-4o-mini-tts')
     for name, body in (('01-dns.md', 'MODERATOR: Hello there.\nGUEST: Hi.\n'), ('02-zones.md', 'MODERATOR: Zones.\n')):
         with open(p.path('text', name), 'w', encoding='utf-8') as f:
             f.write(f'# {name}\n\n{body}')

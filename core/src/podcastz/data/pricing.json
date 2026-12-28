@@ -1,11 +1,11 @@
 {
-  "as_of": "2026-09-28",
+  "as_of": "2026-12-28",
   "note": "Verify before relying on it. Cost = usd_per_1k_chars x characters, or usd_per_audio_minute x estimated minutes (characters / language chars_per_hour).",
-  "default_model": "gpt-4o-mini-tts",
+  "default_model": "eleven_v4",
   "providers": {
     "openai": {
       "source": "https://developers.openai.com/api/docs/pricing",
-      "note": "gpt-4o-mini-tts is billed per token ($0.60/1M text in, $12/1M audio out); OpenAI estimates ~$0.015 per audio minute. tts-1 / tts-1-hd per character. Voices are language-independent.",
+      "note": "gpt-4o-mini-tts is billed per token ($0.60/1M text in, $12/1M audio out); OpenAI estimates ~$0.015 per audio minute. tts-1 / tts-1-hd per character. Voices are language-independent. OpenAI switches all three off on 2027-01-06 (https://developers.openai.com/api/docs/deprecations) and has no other model for reading a text word for word.",
       "api_key_env": "OPENAI_API_KEY",
       "voices": ["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"],
       "default_voices": ["marin", "cedar", "onyx", "ash"]
@@ -18,12 +18,14 @@
     }
   },
   "models": {
-    "gpt-4o-mini-tts": { "provider": "openai", "usd_per_audio_minute": 0.015, "supports_instructions": true, "note": "cheap, accepts style and pronunciation instructions" },
-    "tts-1": { "provider": "openai", "usd_per_1k_chars": 0.015, "supports_instructions": false },
-    "tts-1-hd": { "provider": "openai", "usd_per_1k_chars": 0.030, "supports_instructions": false },
-    "eleven_multilingual_v2": { "provider": "elevenlabs", "usd_per_1k_chars": 0.10, "supports_context": true, "supports_language_code": false, "note": "high quality, strong for Czech" },
-    "eleven_v3": { "provider": "elevenlabs", "usd_per_1k_chars": 0.10, "supports_context": false, "supports_language_code": true, "note": "most expressive; no previous/next text stitching" },
-    "eleven_flash_v2_5": { "provider": "elevenlabs", "usd_per_1k_chars": 0.05, "supports_context": true, "supports_language_code": true },
-    "eleven_turbo_v2_5": { "provider": "elevenlabs", "usd_per_1k_chars": 0.05, "supports_context": true, "supports_language_code": true }
+    "gpt-4o-mini-tts": { "provider": "openai", "usd_per_audio_minute": 0.015, "supports_instructions": true, "ends": "2027-01-06", "note": "cheap, accepts style and pronunciation instructions" },
+    "tts-1": { "provider": "openai", "usd_per_1k_chars": 0.015, "supports_instructions": false, "ends": "2027-01-06" },
+    "tts-1-hd": { "provider": "openai", "usd_per_1k_chars": 0.030, "supports_instructions": false, "ends": "2027-01-06" },
+    "eleven_v4": { "provider": "elevenlabs", "usd_per_1k_chars": 0.08, "supports_context": true, "supports_language_code": true, "note": "best quality, for audiobooks and long texts" },
+    "eleven_v4_turbo": { "provider": "elevenlabs", "usd_per_1k_chars": 0.04, "supports_context": true, "supports_language_code": true, "note": "half the price, made for live conversation" },
+    "eleven_multilingual_v2": { "provider": "elevenlabs", "usd_per_1k_chars": 0.08, "supports_context": true, "supports_language_code": false, "note": "previous generation, steady, strong for Czech" },
+    "eleven_v3": { "provider": "elevenlabs", "usd_per_1k_chars": 0.08, "supports_context": false, "supports_language_code": true, "note": "previous generation, expressive" },
+    "eleven_flash_v2_5": { "provider": "elevenlabs", "usd_per_1k_chars": 0.04, "supports_context": true, "supports_language_code": true },
+    "eleven_turbo_v2_5": { "provider": "elevenlabs", "usd_per_1k_chars": 0.04, "supports_context": true, "supports_language_code": true, "note": "replaced by eleven_flash_v2_5" }
   }
 }

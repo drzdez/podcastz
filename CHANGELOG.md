@@ -2,6 +2,16 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.16 – 2026-12-29
+
+- **OpenAI switches off all its text-to-speech models (`gpt-4o-mini-tts`, `tts-1`, `tts-1-hd`) on 6 January 2027.** Recordings you have stay, but lines changed after that day cannot be generated with them. The app says so in podcasts that use them. New podcasts start with `eleven_v4` by ElevenLabs.
+- Audio: *Record everything with another model…* shows the price of another model or other voices before anything is saved, records a sample you can play in the app and compare, and then records the whole podcast. The audio of an episode is replaced only when its new recording is complete, and switching back costs nothing: the earlier recordings, voices and instructions are kept.
+- Audio: voices can be chosen for groups of episodes and for single episodes. ElevenLabs voices have a free preview.
+- Audio: models that take no instructions get abbreviations written out by a table in *How to read abbreviations*; the scripts stay as they are.
+- Models: Eleven v4 and v4 Turbo added, ElevenLabs prices updated.
+- Generating stops at once when the key is rejected or the credit is used up, and says what to do, instead of repeating the same error for every episode.
+- Check of the recordings: one or two missing words at the end of a line are found too, for example a greeting. Recordings checked earlier are compared again by themselves, for free.
+
 ## 0.1.15 – 2026-12-22
 
 - Audio: *Do everything* has a checkbox *Repair until no words are missing*. A line in which the voice leaves words out again, also one found on the way, is recorded once more; if that does not help, the missing words are recorded separately and joined to it. It always ends: a line gets at most three recordings, then it stays red, and the highest possible price is shown before the start. In the CLI it is `podcastz build --complete --repair`.

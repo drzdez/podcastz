@@ -52,8 +52,8 @@ This adds `podcastz.workspace.json`, a `.podcastz/` folder for runtime files (ig
 
 You need a key from at least one provider:
 
-- OpenAI (`gpt-4o-mini-tts`, cheap, accepts pronunciation instructions)
-- ElevenLabs (`eleven_multilingual_v2`, higher quality)
+- ElevenLabs (`eleven_v4`, best quality; voices from its library need a paid plan)
+- OpenAI (`gpt-4o-mini-tts`, cheap, accepts pronunciation instructions; OpenAI switches it off on 6 January 2027)
 
 Store it in your operating system's credential store:
 

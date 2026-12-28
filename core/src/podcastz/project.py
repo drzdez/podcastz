@@ -59,11 +59,19 @@ class Project:
         self.dir = resolve(ref)
         self.slug = os.path.basename(self.dir)
         self.cfg = load_json(self.path('podcast.json'))
-        self.tts = self.cfg.get('tts') or {}
         self.lang = self.cfg.get('language')
+        self.use_config()
         speakers = self.cfg.get('speakers') or []
         alt = '|'.join(re.escape(s) for s in speakers) or r'(?!x)x'
         self.line_re = re.compile(r'^\s*\**(' + alt + r')\**\s*:\s*(.*)$')
+
+    def use_config(self):
+        """Take over changes made to cfg (also an unsaved choice of model and voices)."""
+        self.tts = self.cfg.get('tts') or {}
+        table = self.cfg.get('pronunciation') or {}
+        spoken = bool(table and self.tts.get('model')) and not (PRICING['models'].get(self.tts['model']) or {}).get('supports_instructions')
+        self.say_re = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(k) for k in sorted(table, key=len, reverse=True))
+                                 + r')(?!\w)') if spoken else None
 
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
@@ -124,13 +132,19 @@ class Project:
     def voice(self, ep, speaker):
         v = self.cfg.get('episodes', {}).get(ep, {}).get(speaker) or self.cfg.get('voices', {}).get(speaker)
         if not v:
-            raise PodcastzError(f'No voice for {speaker} in episode {ep}: set podcast.json "voices" or "episodes"')
+            raise PodcastzError(f'No voice for {speaker} in episode {ep}: choose the voices in the app, tab Audio '
+                                f'(or podcastz configure --voice {speaker}=VOICE)')
         return v
 
     def instructions(self, speaker):
         """OpenAI style instructions: common text + per-speaker addition."""
         t = self.tts
         return ' '.join(x for x in [t.get('instructions', ''), t.get('speaker_instructions', {}).get(speaker, '')] if x)
+
+    def spoken(self, text):
+        """The text sent to the provider: models without instructions get abbreviations written out
+        by the podcast's "pronunciation" table."""
+        return self.say_re.sub(lambda m: self.cfg['pronunciation'][m.group()], text) if self.say_re else text
 
     def segment_key(self, voice, text, speaker):
         t = self.tts
@@ -142,10 +156,11 @@ class Project:
         return hashlib.sha1(raw.encode('utf-8')).hexdigest()[:16]
 
     def plan(self, md):
-        """[(speaker, text, voice, segment_path)] for one episode, in order."""
+        """[(speaker, spoken text, voice, segment_path)] for one episode, in order."""
         base, ep = md[:-3], md[:2]
         res = []
         for who, txt in self.lines(md):
+            txt = self.spoken(txt)
             v = self.voice(ep, who)
             res.append((who, txt, v, self.path('cache', 'tts', base, self.segment_key(v, txt, who) + '.mp3')))
         return res

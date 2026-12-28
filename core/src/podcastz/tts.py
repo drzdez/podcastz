@@ -18,6 +18,10 @@ ELEVENLABS_API = 'https://api.elevenlabs.io/v1'
 OPENAI_SPEECH = 'https://api.openai.com/v1/audio/speech'
 
 
+class AccountError(PodcastzError):
+    """The key or the credit is the problem: every other line would fail the same way."""
+
+
 def api_key(prov):
     return secrets_store.get(prov)
 
@@ -38,9 +42,13 @@ def http(url, data=None, headers=None, timeout=180, retries=3):
                 time.sleep(5 * (a + 1))
                 continue
             hint = ''
-            if e.code == 401:
-                hint = ' (key rejected: check `podcastz key status`; a PODCASTZ_<PROVIDER>_API_KEY variable wins over the stored key)'
-            raise PodcastzError(f'TTS API HTTP {e.code}: {body}{hint}') from None
+            if 'quota' in body or 'credit' in body:
+                hint = 'The credit of your text-to-speech account is used up: add some at the provider, then continue here. '
+            elif e.code == 401:
+                hint = ('The provider rejected the key (expired, deleted or without rights): create a new one there and save '
+                        'it in Settings. A PODCASTZ_<PROVIDER>_API_KEY variable wins over the stored key. ')
+            error = AccountError if hint or e.code in (402, 403) else PodcastzError
+            raise error(f'{hint}[TTS API HTTP {e.code}: {" ".join(body.split())}]') from None
         except (urllib.error.URLError, TimeoutError) as e:
             if a < retries - 1:
                 time.sleep(5)
@@ -166,7 +174,8 @@ def drop_normalized(p, seg):
             os.remove(os.path.join(folder, f))
 
 
-def list_voices(prov, lang=None):
+def list_voices(prov, lang=None, prefer=None):
+    """Voices of the account; lang keeps only voices in that language, prefer picks the language of the preview."""
     if prov == 'openai':
         return [{'id': v, 'name': v, 'languages': ['any']} for v in PRICING['providers']['openai']['voices']]
     data = json.loads(http(f'{ELEVENLABS_API}/voices', headers={'xi-api-key': api_key('elevenlabs')}))
@@ -177,6 +186,8 @@ def list_voices(prov, lang=None):
         langs.discard('')
         if lang and lang not in langs:
             continue
+        verified = {x.get('language'): x.get('preview_url') for x in v.get('verified_languages') or []}
         res.append({'id': v['voice_id'], 'name': v['name'], 'languages': sorted(langs),
-                    'gender': labels.get('gender', '')})
+                    'gender': labels.get('gender', ''),
+                    'preview': verified.get(lang or prefer) or v.get('preview_url') or ''})
     return res

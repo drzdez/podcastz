@@ -56,6 +56,6 @@ Script format: a title line `# Episode 01 – Title`, an optional meta line, the
 
 - Python 3.11+ and [uv](https://docs.astral.sh/uv/)
 - `ffmpeg` and `ffprobe` on PATH
-- A TTS key: `OPENAI_API_KEY` (default model `gpt-4o-mini-tts`, about $0.90 per audio hour) or `ELEVENLABS_API_KEY` (higher quality, about $4.60 to $5 per audio hour). Prices are estimates; check the providers' pages.
+- A TTS key: `ELEVENLABS_API_KEY` (default model `eleven_v4`, about $3.70 to $4.20 per audio hour) or `OPENAI_API_KEY` (`gpt-4o-mini-tts`, about $0.90 per audio hour, switched off by OpenAI on 6 January 2027). Prices are estimates; check the providers' pages.
 
 No AI model is called by podcastz itself; preparation runs in your own AI session.

@@ -1,6 +1,6 @@
 {
   "name": "podcastz-app",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Desktop app for podcastz",
   "type": "module",
   "scripts": {
