@@ -18,6 +18,8 @@ Apps are Tauri 2 (Rust core, Svelte 5 webview), Windows first, then macOS and Li
 - Ogg Opus is still unreliable in WKWebView.
 - CVE-2026-42184 (fixed in Tauri 2.11.1) bypassed the origin check of custom schemes on Windows.
 
+- **Bluetooth outputs swallow words after silence.** Synthetic voices contain exact digital silence; some headphones, amplifiers and cars mute on it and wake up late, so the next words are missing although they are in the file (a transcription finds them). podcastz mixes noise at about -54 dBFS into every episode (-61 dBFS was not enough in a listening test), starts each with a second of it (`audio.py`, guarded by a test), and both players go on a second earlier after a pause of 3 s or more.
+
 ## Options
 
 | | Transport | Verdict |

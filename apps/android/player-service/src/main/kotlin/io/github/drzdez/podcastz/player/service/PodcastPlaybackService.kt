@@ -3,6 +3,7 @@ package io.github.drzdez.podcastz.player.service
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.core.content.IntentCompat
@@ -34,6 +35,7 @@ import io.github.drzdez.podcastz.player.EpisodeSkip
 import io.github.drzdez.podcastz.player.HoldSeek
 import io.github.drzdez.podcastz.player.Place
 import io.github.drzdez.podcastz.player.PlayerSettings
+import io.github.drzdez.podcastz.player.Resume
 import io.github.drzdez.podcastz.player.Series
 import io.github.drzdez.podcastz.player.SoundGaps
 import kotlinx.coroutines.CancellationException
@@ -70,6 +72,9 @@ open class PodcastPlaybackService : MediaLibraryService() {
     private val episodeSkip = EpisodeSkip()
 
     private val gapWrites = Mutex()
+
+    /** When (elapsed time) the playback was paused; null while it plays and after a jump elsewhere. */
+    private var pausedAt: Long? = null
 
     /** An arrow key being held: moves inside the episode until it is released. */
     private var hold: Job? = null
@@ -109,6 +114,14 @@ open class PodcastPlaybackService : MediaLibraryService() {
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                pausedAt = if (playWhenReady) null else SystemClock.elapsedRealtime()
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                pausedAt = null
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     savePosition()
@@ -134,7 +147,7 @@ open class PodcastPlaybackService : MediaLibraryService() {
             Intent(this, config.activity).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, SkippingPlayer(player, ::skip), LibraryCallback())
+        session = MediaLibrarySession.Builder(this, SkippingPlayer(player, ::goBackAfterPause, ::skip), LibraryCallback())
             .setSessionActivity(activity)
             .setMediaButtonPreferences(seekButtons())
             .build()
@@ -197,6 +210,15 @@ open class PodcastPlaybackService : MediaLibraryService() {
 
     private suspend fun <T> readOr(otherwise: T, read: suspend () -> T): T =
         try { read() } catch (e: CancellationException) { throw e } catch (_: Exception) { otherwise }
+
+    /** After a longer pause goes on a little earlier ([Resume]), unless the listener moved elsewhere meanwhile. */
+    private fun goBackAfterPause() {
+        val player = player ?: return
+        val since = pausedAt ?: return
+        if (player.playbackState != Player.STATE_READY) return
+        val target = Resume.afterPause(player.currentPosition, SystemClock.elapsedRealtime() - since)
+        if (target != player.currentPosition) player.seekTo(target)
+    }
 
     /** Next/previous episode ([EpisodeSkip]); quick presses are handled one after another. */
     private fun skip(forward: Boolean) {
@@ -331,7 +353,7 @@ open class PodcastPlaybackService : MediaLibraryService() {
     /** The playable item of [episode] at its saved position, for a controller outside the app. */
     private suspend fun startOf(episode: Episode, positionMs: Long = C.TIME_UNSET): MediaSession.MediaItemsWithStartPosition {
         savePosition() // the episode being left
-        val start = if (positionMs != C.TIME_UNSET) positionMs else readOr(0L) { store.position(episode.id) }
+        val start = if (positionMs != C.TIME_UNSET) positionMs else Resume.fromSaved(readOr(0L) { store.position(episode.id) })
         player?.takeIf { it.mediaItemCount == 0 }?.let { player ->
             PlayerSettings.speed(setting(PlayerSettings.SPEED))?.let(player::setPlaybackSpeed)
         }

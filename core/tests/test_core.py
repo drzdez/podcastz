@@ -128,9 +128,9 @@ def test_manifest_timings(project):
                         'sine=frequency=440:sample_rate=44100', '-t', str(seconds), seg], check=True)
     out = mix_episode(project, '01-dns.md')
     m = json.load(open(out[:-4] + '.json', encoding='utf-8'))
-    assert [l['start'] for l in m['lines']] == pytest.approx([0.0, 1.0, 3.0], abs=0.05)
-    assert m['duration'] == pytest.approx(4.5, abs=0.05)
-    assert [(c['title'], c['start']) for c in m['chapters']] == [('Asking', 0.0), ('Answering', pytest.approx(3.0, abs=0.05))]
+    assert [l['start'] for l in m['lines']] == pytest.approx([0.0, 2.0, 4.0], abs=0.05)  # with the lead-in
+    assert m['duration'] == pytest.approx(5.5, abs=0.05)
+    assert [(c['title'], c['start']) for c in m['chapters']] == [('Asking', 0.0), ('Answering', pytest.approx(4.0, abs=0.05))]
     prod = m['production']
     assert prod['model'] == 'gpt-4o-mini-tts' and prod['provider'] == 'openai'
     assert prod['voices'] == {'MODERATOR': 'marin', 'GUEST': 'cedar'}
@@ -152,3 +152,25 @@ def test_cli_check_exit_codes(project, capsys):
     write(project, '02-bad.md', 'no title\n')
     assert main(['check', project.dir]) == 1
     assert main(['check', project.dir + '-missing']) == 2
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='ffmpeg not on PATH')
+@pytest.mark.parametrize('channels', [1, 2])
+def test_no_digital_silence_and_a_failure_keeps_the_episode(project, tmp_path, channels):
+    """Bluetooth devices switch off on complete silence and swallow the next words."""
+    from podcastz.audio import mix
+    project.cfg['audio']['channels'] = channels
+    seg, out = str(tmp_path / 'seg.wav'), str(tmp_path / 'out.mp3')
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1',
+                    '-af', 'apad=pad_dur=2', seg], check=True)
+    mix(project, [seg], out)
+    for start in ('0.2', '2.5'):  # the lead-in and a pause
+        raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-ss', start, '-t', '0.6', '-i', out, '-f', 's16le', '-'], capture_output=True, check=True).stdout
+        pcm = memoryview(raw).cast('h')
+        level = (sum(x * x for x in pcm) / len(pcm)) ** 0.5 / 32768
+        assert 0.0012 < level < 0.003  # about -54 dBFS
+    before = open(out, 'rb').read()
+    project.cfg['audio']['mp3_bitrate'] = 'nonsense'
+    with pytest.raises(subprocess.CalledProcessError):
+        mix(project, [seg], out)
+    assert open(out, 'rb').read() == before and not os.path.exists(out + '.part')

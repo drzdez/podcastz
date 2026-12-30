@@ -106,7 +106,7 @@
     duration = audio.duration;
     audio.playbackRate = rate;
     const pos = savedPositions()[ep.audio.file];
-    if (pos && pos < audio.duration - 5) audio.currentTime = pos;
+    if (pos && pos < audio.duration - 5) audio.currentTime = Math.max(0, pos - 1);
   }
 
   function seek(t: number | undefined, play = true) {
@@ -114,7 +114,16 @@
     audio.currentTime = Math.max(0, Math.min(t, audio.duration || t));
     if (play) audio.play();
   }
-  const toggle = () => { if (audio) audio.paused ? audio.play() : audio.pause(); };
+  /** Headphones and amplifiers that fell asleep swallow the first words, so a longer pause goes on a second earlier. */
+  let stopped: number | null = null; // when; null after a jump elsewhere
+  function toggle() {
+    if (!audio) return;
+    if (!audio.paused) { audio.pause(); return; }
+    if (stopped && Date.now() - stopped >= 3000 && !audio.ended) {
+      audio.currentTime = Math.max(0, audio.currentTime - 1);
+    }
+    audio.play();
+  }
   const skip = (s: number) => audio && seek(audio.currentTime + s, !audio.paused);
   function setRate(r: number) { rate = r; if (audio) audio.playbackRate = r; }
 
@@ -181,8 +190,9 @@
       <div class="player">
         {#if src}
           <audio bind:this={audio} {src} preload="metadata" onloadedmetadata={onLoaded}
-            ontimeupdate={() => (time = audio?.currentTime ?? 0)} onplay={() => (paused = false)}
-            onpause={() => { paused = true; savePosition(); }}></audio>
+            ontimeupdate={() => (time = audio?.currentTime ?? 0)} onseeking={() => (stopped = null)}
+            onplay={() => (paused = false)}
+            onpause={() => { paused = true; stopped = Date.now(); savePosition(); }}></audio>
           <div class="controls">
             <button onclick={() => skip(-15)} title="Back 15 s (←: 10 s)">−15</button>
             <button class="play" onclick={toggle} title="Play / pause (space)">{paused ? '▶' : '❚❚'}</button>

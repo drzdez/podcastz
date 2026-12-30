@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreTest {
+    @Test fun goesBackAfterALongerPause() {
+        assertEquals(60_000, Resume.afterPause(60_000, 2_999))
+        assertEquals(59_000, Resume.afterPause(60_000, 3_000))
+        assertEquals(0, Resume.afterPause(400, 60_000))
+        assertEquals(59_000, Resume.fromSaved(60_000))
+        assertEquals(0, Resume.fromSaved(0))
+    }
+
     private fun manifest(schema: String = "\"schema\": 1,") = """{$schema "episode": "01-a", "title": "Áčko", "duration": 9.5, "new_field": {},
         "chapters": [{"title": "One", "start": 0.0, "first_line": 1}, {"title": "Two", "start": 5.25, "first_line": 3}],
         "lines": [{"index": 1, "speaker": "M", "start": 0.5, "end": 2.0, "text": "Hi."}, {"index": 2, "speaker": "G", "start": 2.5, "end": 5.0, "text": "Hello."},

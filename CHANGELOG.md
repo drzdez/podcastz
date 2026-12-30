@@ -2,6 +2,12 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.27 – 2026-12-30
+
+- **Words are no longer lost on Bluetooth and in the car.** The recordings contained places of complete silence, in which some headphones, amplifiers and cars switch off and wake up late, so the first words after a pause were missing although they are in the recording. Episodes now have a very faint noise instead and start with a second of it; after a longer pause the player goes on a second earlier.
+- Episodes made before show *assemble again (free)* once; *Do everything* in the *Audio* tab does it without new recordings, and the phone folder is updated.
+- When assembling fails, for example on a full disk, the previous episode stays.
+
 ## 0.1.26 – 2026-12-30
 
 - **Every podcast has a picture, an icon and, if you write one, a short description.** Podcasts without a choice of yours get one of 22 built-in pictures by their title and episodes. Change them at the top of the podcast (*Description, icon and picture…*), also to your own picture.

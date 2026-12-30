@@ -1,5 +1,9 @@
 # podcastz for Android – release notes
 
+## 0.2.1 – 2026-12-30
+
+- **No lost words after a pause.** Bluetooth headphones, amplifiers and cars fall asleep and swallow the first words, so playback goes on one second earlier after a pause. Recordings made in podcastz 0.1.27 or newer also keep them awake during silent places; assemble older ones there again (free).
+
 ## 0.2.0 – 2026-12-30
 
 - **The first screen lists the podcasts**, each on its own card with a larger name, a short description and a picture or an icon. A tap opens the podcast with the names of its episodes and goes on playing where you stopped in it; a thin line shows how far you listened to each episode.

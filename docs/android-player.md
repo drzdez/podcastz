@@ -31,7 +31,7 @@ Original proposal (2026-12-01). Technology per the devstack standard (ADR 0005 s
 ## What it does
 
 - Plays podcastz episodes with their **script tree**: podcast → episode → chapter → replica (speaker and text). The replica being spoken is highlighted; tapping a chapter or replica plays from there.
-- **Resumes** where you stopped (per episode, and the last episode played opens at start).
+- **Resumes** where you stopped, one second earlier after a pause of at least 3 s, because Bluetooth outputs that fell asleep swallow the first words (per episode, and the last episode played opens at start).
 - **Bookmarks as tabs**: a row of tabs at the top, each one an exact place. A bookmark points to the start of a chapter, the start of a replica, or any moment in the episode; it has a name (default: chapter or replica text) and opens the tree scrolled to that place.
 - **Library storage you choose**: internal storage or the SD card, with the free space of each shown before importing and in Settings.
 - **Import** from anywhere the system file picker reaches (internal storage, SD card, USB disk, Google Drive, Downloads): a ZIP, several audio files or a folder. A **Newest in Downloads** button lists the newest ZIP and the last N audio files there (asks once for the audio-files permission).

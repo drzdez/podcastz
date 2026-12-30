@@ -7,6 +7,7 @@ import urllib.error
 import pytest
 
 from podcastz import PodcastzError, cli, tts
+from podcastz.audio import ENCODING
 from podcastz.cli import main
 from podcastz.project import Project, create
 
@@ -111,7 +112,7 @@ def test_audio_of_the_other_model_is_not_current(project, monkeypatch, capsys):
         with open(p.path('audio', '01-dns.mp3'), 'wb') as f:
             f.write(b'\0')
         with open(p.path('audio', '01-dns.json'), 'w', encoding='utf-8') as f:
-            json.dump({'duration': 5, 'production': {'encoding': 'mp3 cbr', 'segments_sha256': cli.segments_sha(p.plan('01-dns.md'))}}, f)
+            json.dump({'duration': 5, 'production': {'encoding': ENCODING, 'segments_sha256': cli.segments_sha(p.plan('01-dns.md'))}}, f)
 
     def status():
         return run(capsys, 'estimate', project.dir)[1]['episodes'][0]['status']

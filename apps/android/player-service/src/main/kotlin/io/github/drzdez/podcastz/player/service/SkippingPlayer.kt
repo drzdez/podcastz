@@ -9,15 +9,24 @@ import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * The player given to the media session. The real one holds a single episode, so it offers no next/previous; this one
- * always does and hands them to [onSkip].
+ * always does and hands them to [onSkip]. [beforePlay] is called when a stopped player is asked to play.
  */
 @OptIn(UnstableApi::class)
-internal class SkippingPlayer(player: Player, private val onSkip: (forward: Boolean) -> Unit) : ForwardingSimpleBasePlayer(player) {
+internal class SkippingPlayer(
+    player: Player,
+    private val beforePlay: () -> Unit,
+    private val onSkip: (forward: Boolean) -> Unit,
+) : ForwardingSimpleBasePlayer(player) {
 
     override fun getState(): State {
         val state = super.getState()
         val commands = state.availableCommands.buildUpon().addAll(*NEXT, *PREVIOUS).build()
         return state.buildUpon().setAvailableCommands(commands).build()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (playWhenReady && !player.playWhenReady) beforePlay()
+        return super.handleSetPlayWhenReady(playWhenReady)
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {

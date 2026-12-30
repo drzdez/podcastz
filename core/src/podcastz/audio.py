@@ -11,7 +11,14 @@ from .project import done, save_json
 
 
 # Constant bitrate: with a variable one, players land up to seconds away from the line they jump to.
-ENCODING = 'mp3 cbr'
+# Synthetic voices leave stretches of exact digital silence. Bluetooth headphones, amplifiers and cars mute on it and
+# wake up late, which swallows the next words, so a faint noise is mixed in. About -54 dBFS kept every word in a
+# listening test on a Bluetooth amplifier; -61 dBFS did not.
+NOISE = 'aeval=val(ch)+0.00345*(2*random(0)-1):c=same'
+# The same devices need a moment at the beginning, so every episode starts with a second of that noise.
+LEAD = 1.0  # seconds
+# A part of every episode's manifest: episodes made with another encoding are offered for assembling again (free).
+ENCODING = 'mp3 cbr, noise floor -54 dBFS, lead-in 1 s'
 
 
 def _tool(name):
@@ -76,16 +83,25 @@ def mix(p, segments, out):
         for w in wavs:
             f.write("file '" + w.replace('\\', '/').replace("'", "'\\''") + "'\n")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    ffmpeg('-f', 'concat', '-safe', '0', '-i', lst,
-           '-codec:a', 'libmp3lame', '-b:a', str(a.get('mp3_bitrate', '96k')), '-ac', str(a['channels']), out)
+    part = out + '.part'  # a failure (a full disk) leaves the older episode as it was
+    try:
+        ffmpeg('-f', 'concat', '-safe', '0', '-i', lst, '-af', f'adelay={round(LEAD * 1000)}:all=1,{NOISE}',
+               '-codec:a', 'libmp3lame', '-b:a', str(a.get('mp3_bitrate', '96k')), '-ac', str(a['channels']), '-f', 'mp3', part)
+        os.replace(part, out)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return out
 
 
 def manifest(p, md, wavs):
-    """Timing of every replica and chapter in the mixed episode (seconds from the start)."""
+    """Timing of every replica and chapter in the mixed episode (seconds from the start).
+
+    The first replica includes the lead-in, so a jump to the beginning plays it too.
+    """
     lines, t = [], 0.0
     for (who, text), wav in zip(p.lines(md), wavs):
-        d = wav_seconds(wav)
+        d = wav_seconds(wav) + (0 if lines else LEAD)
         lines.append({'index': len(lines) + 1, 'speaker': who, 'start': round(t, 2), 'end': round(t + d, 2),
                       'text': text})
         t += d
