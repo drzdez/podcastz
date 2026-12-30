@@ -2,6 +2,12 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.24 – 2026-12-30
+
+- **A folder for the phone app** (*Settings* → *Phone app*): after each generation the finished podcast is saved there as one ZIP. Share the folder from OneDrive, paste the link into the podcastz app for Android, and the phone always has the current recordings.
+- Your own podcasts are saved there by themselves, podcasts of other projects only when you tick them, because whoever has the link can download the folder. The switch is also in the *Audio* tab. In the CLI: `podcastz phone`.
+- *Settings* now says what the backup of recordings holds (all the parts, also the paid sentences) and what the phone folder holds (finished podcasts in ZIP).
+
 ## 0.1.23 – 2026-12-30
 
 - **Fixed: the voice model and voices you choose stay chosen.** In 0.1.22 and earlier the page went back to the saved choice after a few seconds, so another model could hardly be picked.

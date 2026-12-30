@@ -30,6 +30,9 @@ export interface PlaceStatus {
   path: string; kind: 'git' | 'synced' | 'local'; service: string | null;
   root?: string; branch?: string | null; remote?: string | null; remote_url?: string | null;
 }
+/** The folder for the phone app (`podcastz phone config`) and the podcasts saved there (`podcastz phone status`). */
+export interface PhoneFolder { path: string | null; service: string | null; available: boolean }
+export interface PhonePodcast { dir: string; slug: string; title: string; own: boolean; on: boolean; episodes: number; saved: 'current' | 'older' | null }
 /** The user's place for the copy of recordings (`podcastz recordings config`); never key values. */
 export interface RecordingsConfig {
   kind: 'folder' | 's3' | 'together' | null; label: string; keys: string | null; link?: string;

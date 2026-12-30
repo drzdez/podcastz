@@ -147,9 +147,10 @@
     <p><small>The default folder for your new podcasts, each in its own subfolder; another place can be picked for every new podcast. Changing it moves nothing.</small></p>
 
     {#if !oneFolderOnly}
-      <h3>Recordings</h3>
-      <p><small>podcastz works with recordings in the podcast's folder and after each generation copies them to the place chosen here: the episodes and the paid
-        sentences they are made of, so that nothing is paid twice. Nothing is ever deleted there. The podcast's <code>recordings.json</code> says where they are.</small></p>
+      <h3>Backup of recordings</h3>
+      <p><small>The backup holds <strong>all the parts</strong>: the episodes and every paid sentence they are made of, so that nothing is paid twice. It is updated after each
+        generation and nothing is ever deleted there. It is for you, not for listening and not for sharing; the phone has its own folder with
+        <strong>finished podcasts in ZIP</strong> (Settings → Phone app). The podcast's <code>recordings.json</code> says where they are.</small></p>
       <div class="kinds">
         <label><input type="radio" name="rec" checked={kind === 'folder'} disabled={busy} onclick={() => choose('folder')} /> Copy to a backed-up folder (OneDrive, Google Drive, a network drive…)</label>
         {#if kind === 'folder' && config?.kind === 'folder'}

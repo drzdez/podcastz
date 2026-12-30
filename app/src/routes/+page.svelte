@@ -19,6 +19,7 @@
   import Sources from '$lib/Sources.svelte';
   import Storage from '$lib/Storage.svelte';
   import Keeping from '$lib/Keeping.svelte';
+  import Phone from '$lib/Phone.svelte';
   import VoiceSetup, { type Sample } from '$lib/VoiceSetup.svelte';
   import { shouldCheck, shouldOffer } from '$lib/update';
   import { RELEASES, releasesSince, itemHtml, type Release } from '$lib/releaseNotes';
@@ -465,6 +466,7 @@
       else if (l.event === 'done') jobLog = [...jobLog, `Finished: ${l.chars_sent} characters, ~$${l.usd}`];
       else if (l.event === 'packed') jobLog = [...jobLog, `Ready for the phone: ${l.file} (${((l.bytes as number) / 1e6).toFixed(1)} MB, ${plural((l.episodes as string[]).length, 'episode')}). Copy it to the phone, for example over a synced folder, and open it in the podcastz app there.`,
         ...((l.missing as string[]).length ? [`Left out, no audio yet: ${(l.missing as string[]).join(', ')}`] : [])];
+      else if (l.event === 'phone') jobLog = [...jobLog, l.changed ? `Saved for the phone: ${l.file} (${((l.bytes as number) / 1e6).toFixed(1)} MB)` : 'The phone folder has these recordings already.'];
       else if (l.event === 'published') jobLog = [...jobLog, `Published to ${l.target} (${(l.copied as string[]).length} files)`];
       else if (l.event === 'copying') jobStep = `${l.what} recordings ${l.file}/${l.files}`;
       else if (l.event === 'backup' || l.event === 'restored') {
@@ -961,12 +963,14 @@
         <p><small>{estimateError || 'No estimate yet.'}</small></p>
         {#if jobId !== null}<div class="row"><button onclick={() => cancelJob(jobId!)}>Cancel</button><span>Working…</span></div>{/if}
       {/if}
+      <Phone dirs={[projectDir]} single {reloadKey} disabled={jobId !== null} onSettings={() => { tab = 'settings'; loadKeys(); }} />
       {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
     {/if}
     </section>
   {:else if tab === 'settings'}
     <section>
       <Keeping place={defaultPlace || status?.workspace || suggestedPlace} isDefault={!!defaultPlace} onChoose={choosePlace} onAccept={acceptPlace} onChanged={() => reloadKey++} />
+      <Phone dirs={allProjects.map((p) => p.dir)} />
       <h2>API keys for text-to-speech</h2>
       <p><small>Keys are stored in the operating system credential store ({keys?.store === false ? 'not available' : 'Windows Credential Manager, macOS Keychain or Linux Secret Service'}),
         shared with the podcastz CLI. The app never shows a key; saving checks it with a free request to the provider.

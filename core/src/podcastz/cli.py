@@ -19,6 +19,7 @@ Audio
   podcastz redo <project> -e 01 --line 5 | --faulty [--yes]   generate single lines again (paid)
   podcastz mix <project> [-e 01] [--out DIR] | publish <project> | prune <project> [--yes]
   podcastz pack <project> [-e 01] [--out FILE]   one ZIP with the episodes, their text and chapters for the phone app
+  podcastz phone config|status|save|on|off   folder for the phone app, updated after each generation
   podcastz recordings status|backup|restore <project>   second copy of the recordings (folder or S3 storage)
   podcastz recordings config [--folder DIR | --s3 --bucket B ... | --together | --none] | set-keys | delete-keys | test
   podcastz key status | set <provider> | delete <provider> | test <provider>
@@ -40,7 +41,7 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, notes, package, recordings, secrets_store, sources, storage, verify, voices
+from . import PodcastzError, __version__, notes, package, phone, recordings, secrets_store, sources, storage, verify, voices
 from . import workspace as wsmod
 from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
@@ -532,6 +533,7 @@ def cmd_build(a):
     say(f'Characters sent: {sent:,} (~ ${spent:.2f})',
         {'event': 'done', 'chars_sent': sent, 'usd': spent, 'failed': failed})
     copy_recordings(p)
+    save_for_phone(p)
     return 1 if failed else 0
 
 
@@ -686,6 +688,7 @@ def cmd_redo(a):
     say(f'Characters sent: {sent:,} (~ ${spent:.3f})',
         {'event': 'done', 'chars_sent': sent, 'usd': round(spent, 3), 'failed': failed})
     copy_recordings(p)
+    save_for_phone(p)
     return 1 if failed else 0
 
 
@@ -697,6 +700,7 @@ def cmd_mix(a):
             {'event': 'episode', 'episode': md[:-3], 'file': res})
     if not a.out:
         copy_recordings(p)
+        save_for_phone(p)
 
 
 # ---------- second copy of the recordings ----------
@@ -724,6 +728,49 @@ def copy_recordings(p):
     except (PodcastzError, OSError, ValueError) as e:
         text = f'The recordings are finished, but not copied: {e}'
         say(text, {'event': 'log', 'message': text})
+
+
+def _save_for_phone(p):
+    r = phone.save(p)
+    text = f'{p.slug}: {"saved for the phone" if r["changed"] else "the phone folder has it already"}'
+    say(text, {'event': 'phone', 'slug': p.slug, **r})
+
+
+def save_for_phone(p):
+    """After generating: the package in the folder for the phone is replaced. Never spoils the finished work."""
+    try:
+        if phone.config()['path'] and phone.is_on(p) and phone.status(p)['episodes']:
+            _save_for_phone(p)
+    except (PodcastzError, OSError, ValueError) as e:
+        text = f'The recordings are finished, but not saved for the phone: {e}'
+        say(text, {'event': 'log', 'message': text})
+
+
+def cmd_phone(a):
+    if a.action == 'config':
+        if a.folder is not None and a.none:
+            raise PodcastzError('Choose one of --folder, --none')
+        if a.folder is not None or a.none:
+            phone.set_folder(a.folder)
+        d = phone.described()
+        return say(d['path'] or 'No folder for the phone', d)
+    if not a.project:
+        raise PodcastzError(f'phone {a.action} needs a project')
+    projects = [Project(x) for x in a.project]
+    if a.action == 'status':
+        st = [phone.status(p) for p in projects]
+        return say('\n'.join(f'{x["slug"]}: {"on" if x["on"] else "off"}, {x["saved"] or "not saved"}' for x in st), {'podcasts': st})
+    for p in projects:
+        if a.action == 'off':
+            removed = phone.switch(p, False)
+            say(f'{p.slug}: off' + (', taken out of the folder' if removed else ''), {'event': 'phone_off', 'slug': p.slug, 'removed': removed})
+            continue
+        if a.action == 'on':
+            phone.switch(p, True)
+        if phone.config()['path'] and phone.is_on(p) and phone.status(p)['episodes']:
+            _save_for_phone(p)
+    if JSON:
+        out({'event': 'done_phone'})
 
 
 def cmd_recordings(a):
@@ -1219,6 +1266,11 @@ def main(argv=None):
     s.add_argument('--link', metavar='URL', help='web address of the place, saved with the podcasts')
     s.add_argument('--together', action='store_true', help='config: the podcasts folder itself is backed up')
     s.add_argument('--none', action='store_true', help='config: no copy')
+    s = cmd('phone', cmd_phone, project=False)
+    s.add_argument('action', choices=['config', 'status', 'save', 'on', 'off'])
+    s.add_argument('project', nargs='*', help='project folders or slugs')
+    s.add_argument('--folder', metavar='DIR', help='config: the folder, for example one shared from OneDrive')
+    s.add_argument('--none', action='store_true', help='config: do not save for the phone')
     s = cmd('storage', cmd_storage, project=False)
     s.add_argument('action', choices=['status', 'push', 'version'])
     s.add_argument('project', help='project folder or slug')

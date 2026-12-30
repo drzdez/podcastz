@@ -82,6 +82,15 @@ The podcast's `recordings.json`, saved in Git with the texts, says which recordi
 
 When a recording was changed on two computers, nothing is overwritten and the app asks which one to keep. Podcasts of other projects are not copied by themselves.
 
+### Listen on the phone
+
+The podcastz app for Android (releases named `android-v…`) plays finished podcasts with their text and chapters. Two ways to get them there:
+
+- **A folder that keeps itself current:** in *Settings → Phone app* choose a folder in OneDrive. After each generation the finished podcast is saved there as one ZIP. Share the folder with "Anyone with the link" for viewing and paste the link into Settings of the app on the phone; it downloads what is new.
+- **By hand:** *Export for phone…* in the *Audio* tab writes the same ZIP anywhere; open it in the app on the phone.
+
+The phone folder is not a backup. The backup of recordings holds all the parts, also the paid sentences, and is only for you; the phone folder holds finished podcasts and whoever has the link can download them. That is why they must be two different folders, and why podcasts of other projects go to the phone folder only when you tick them. Without the app: `podcastz phone config --folder <folder>`, `podcastz phone on|off|save|status <podcast>`.
+
 Without the app: `podcastz recordings config --folder <folder>`, then `podcastz recordings status|backup|restore <podcast>`.
 
 ## 5. Text-to-speech keys
