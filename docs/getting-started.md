@@ -42,6 +42,8 @@ Other AI tools can follow the `AGENTS.md` that every project contains; they get 
 
 A workspace is one folder that holds all your podcasts (one subfolder each). Your AI session runs there, and the app opens it.
 
+In the app: *Podcasts → Start a new podcast → My podcast*, write a name, and the first time choose this folder; the app prepares it, creates the podcast and offers to start the AI session, which interviews you. *For another project or person* gives a prompt to copy instead: the podcast is then kept and prepared in that project. Without the app:
+
 ```sh
 podcastz workspace init ~/Podcasts
 ```

@@ -259,8 +259,8 @@
       </div>
     {:else}
       <div class="row">
-        <button {disabled} onclick={anotherModel}>Record everything with another model…</button>
-        <small>{msg || 'You see the price and can listen to a sample first.'}</small>
+        {#if episodes.length}<button {disabled} onclick={anotherModel}>Record everything with another model…</button>{/if}
+        <small>{msg || (episodes.length ? 'You see the price and can listen to a sample first.' : 'You can choose the voices later, when the scripts are ready.')}</small>
       </div>
     {/if}
     {#if changed && msg}<small class="warn">{msg}</small>{/if}

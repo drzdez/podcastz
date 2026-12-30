@@ -810,9 +810,17 @@ def handoff_text():
     return resources.files('podcastz.templates').joinpath('handoff.md').read_text(encoding='utf-8')
 
 
+def order_prompt(title=None):
+    from importlib import resources
+    text = resources.files('podcastz.templates').joinpath('order.md').read_text(encoding='utf-8')
+    title = ' '.join((title or '').split())
+    return text.replace('{what}', f'a podcast "{title}"' if title else 'a podcast').strip() + '\n'
+
+
 def cmd_handoff(a):
-    """Instructions for another AI session that wants podcasts made in its own repository."""
-    text = handoff_text()
+    """Instructions for another AI session that wants podcasts made in its own repository; with --prompt
+    the text the user gives that session (or its user) to start."""
+    text = order_prompt(a.title) if a.prompt else handoff_text()
     if JSON:
         out({'text': text})
     else:
@@ -970,7 +978,9 @@ def main(argv=None):
     s.add_argument('--model', help=f'TTS model (default {PRICING["default_model"]})')
     s.add_argument('--speakers', help='comma-separated speaker names (default MODERATOR,GUEST)')
     cmd('info', cmd_info)
-    cmd('handoff', cmd_handoff, project=False)
+    s = cmd('handoff', cmd_handoff, project=False)
+    s.add_argument('--prompt', action='store_true', help='the prompt that starts a podcast in another project')
+    s.add_argument('--title', help='name or topic for the prompt')
     s = cmd('open', cmd_open, project=False)
     s.add_argument('project', nargs='?', help='podcast folder (default: the current folder)')
     s = cmd('state', cmd_state)

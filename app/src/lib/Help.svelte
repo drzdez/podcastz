@@ -60,10 +60,10 @@
       fix: 'Settings → API keys (only needed for audio; preparing scripts works without one)',
     },
     {
-      name: 'Workspace',
+      name: 'Folder for your podcasts',
       ok: !!status,
-      detail: status ? status.workspace : workspace ? `${workspace} is not a workspace yet` : 'no folder chosen',
-      fix: 'Workspace tab: choose a folder and "Make it a workspace" (or run podcastz workspace init <folder>)',
+      detail: status ? status.workspace : workspace ? `${workspace} is not prepared for podcasts` : 'no folder chosen',
+      fix: 'Podcasts → Choose the folder with my podcasts (or run podcastz workspace init <folder>)',
     },
     {
       name: 'AI session with the podcastz plugin',

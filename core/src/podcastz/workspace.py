@@ -33,6 +33,8 @@ def find(start=None):
 def init(path, marketplace=DEFAULT_MARKETPLACE):
     """Create (or complete) a workspace: marker, runtime folder, project-scoped plugin settings."""
     path = os.path.abspath(os.path.expanduser(path))
+    if os.path.exists(os.path.join(path, 'podcast.json')):
+        raise PodcastzError(f'{path} is one podcast; choose the folder that holds all of them')
     os.makedirs(os.path.join(path, RUNTIME, 'requests'), exist_ok=True)
     marker = os.path.join(path, MARKER)
     if not os.path.exists(marker):

@@ -15,7 +15,7 @@ podcastz is a craftsman: it has **its own podcasts**, and it **visits other proj
 | Piece | What it does |
 |---|---|
 | `podcastz new <path> --title … --language … --speakers …` | Creates a podcast folder anywhere (structure, `podcast.json`, `BRIEF.md`, `AGENTS.md`, and a `.gitignore` that excludes generated audio and caches). No AI needed. |
-| App: **Add podcast** | The same for own podcasts, in the podcast projects folder. |
+| App: **Start a new podcast** | *My podcast* needs only a name and creates the folder in the one place for own podcasts; the next step is the interview in the AI session. *For another project or person* gives a prompt to copy (`podcastz handoff --prompt`), with links to these instructions and to the `prepare` skill. |
 | `podcastz open [path]` | Opens a podcast folder in the desktop app (starts it, or switches the running app to that podcast). |
 | App: **Podcast folders elsewhere** | Lists podcast folders outside the workspace that were opened; the app works on them but does not manage their storage, git or backups. |
 | `podcastz handoff` / Help → *Podcasts in another project* | The instruction text for another project's AI session: requirements, creating the folder, the script format, checking, pricing, generating (app or CLI), what comes back. Paste it into the session or save it in its repository. |

@@ -441,10 +441,23 @@ async fn diagnostics() -> serde_json::Value {
     .unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }))
 }
 
+/// The first prompt of a session. The name goes into a shell command, so only a plain folder name passes.
+fn prepare_prompt(project: Option<&str>) -> Result<String, String> {
+    match project {
+        None => Ok("/podcastz:prepare".into()),
+        Some(p) if !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') =>
+            Ok(format!("/podcastz:prepare {p}")),
+        Some(p) => Err(format!("{p} is not a podcast name")),
+    }
+}
+
 /// Open the user's AI session in the workspace: focus its terminal window, or start one
-/// (`continue_previous` → `claude --continue`, otherwise a new session with a first prompt).
+/// (`continue_previous` → `claude --continue`, otherwise a new session with a first prompt,
+/// for one podcast when `project` names it).
 #[tauri::command]
-fn open_session(workspace: String, focus_only: bool, continue_previous: bool, client: Option<String>) -> Result<String, String> {
+fn open_session(workspace: String, focus_only: bool, continue_previous: bool, client: Option<String>,
+                project: Option<String>) -> Result<String, String> {
+    let prompt = prepare_prompt(project.as_deref())?;
     let window = "podcastz";
     #[cfg(windows)]
     {
@@ -461,7 +474,7 @@ fn open_session(workspace: String, focus_only: bool, continue_previous: bool, cl
         let command = if continue_previous {
             format!("{client} --continue")
         } else {
-            format!("{client} '/podcastz:prepare'")
+            format!("{client} '{prompt}'")
         };
         if has_wt {
             Command::new("wt.exe")
@@ -477,7 +490,7 @@ fn open_session(workspace: String, focus_only: bool, continue_previous: bool, cl
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, focus_only, continue_previous, client);
+        let _ = (window, focus_only, continue_previous, client, prompt);
         Err(format!("Open a terminal in {workspace} and run `claude --continue` (automatic launch is Windows-only for now)"))
     }
 }
@@ -535,6 +548,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_prompt_takes_only_plain_names() {
+        assert_eq!(prepare_prompt(None).unwrap(), "/podcastz:prepare");
+        assert_eq!(prepare_prompt(Some("how-dns-works")).unwrap(), "/podcastz:prepare how-dns-works");
+        for bad in ["", "a'; calc", "a b", "..", "a;b"] {
+            assert!(prepare_prompt(Some(bad)).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn cli_never_from_the_apps_own_folder() {

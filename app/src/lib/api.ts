@@ -138,8 +138,8 @@ export const DOCS = {
   releases: `${REPO_URL}/releases`,
 };
 export const setWorkspace = (workspace: string | null) => invoke('set_workspace', { workspace });
-export const openSession = (workspace: string, focusOnly: boolean, continuePrevious: boolean, client?: string) =>
-  invoke<string>('open_session', { workspace, focusOnly, continuePrevious, client: client ?? null });
+export const openSession = (workspace: string, focusOnly: boolean, continuePrevious: boolean, client?: string, project?: string) =>
+  invoke<string>('open_session', { workspace, focusOnly, continuePrevious, client: client ?? null, project: project ?? null });
 
 /** A podcast folder given on the command line at startup (taken once). */
 export const startupProject = () => invoke<string | null>('startup_project');

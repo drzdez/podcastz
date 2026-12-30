@@ -225,6 +225,22 @@ def test_models_and_configure(tmp_path, capsys):
     assert main(['--json', 'configure', p.dir, '--voice', 'NOBODY=x']) == 2
 
 
+def test_prompt_for_another_project(capsys):
+    assert main(['--json', 'handoff', '--prompt', '--title', ' How DNS  works ']) == 0
+    text = json.loads(capsys.readouterr().out)['text']
+    assert text.startswith('Make a podcast "How DNS works" with podcastz')
+    assert 'plugin/skills/prepare/SKILL.md' in text and 'podcastz open' in text and '{' not in text
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for path in ('plugin/skills/prepare/SKILL.md', 'core/src/podcastz/templates/handoff.md', 'docs/getting-started.md'):
+        assert path in text and os.path.isfile(os.path.join(root, *path.split('/')))  # the links lead somewhere
+
+
+def test_one_podcast_is_not_a_workspace(tmp_path):
+    p = create(str(tmp_path / 'how-dns-works'))
+    assert main(['workspace', 'init', p.dir]) == 2
+    assert not os.path.exists(p.path('podcastz.workspace.json'))
+
+
 def test_handoff_and_open(tmp_path, monkeypatch, capsys):
     assert main(['handoff']) == 0
     text = capsys.readouterr().out

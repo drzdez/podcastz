@@ -2,6 +2,13 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.17 – 2026-12-30
+
+- **Start a new podcast** is one button on the first page, now called *Podcasts*. *My podcast* needs only a name: its folder is created in the one place for your podcasts, which you choose once. *For another project or person* gives a prompt to copy, with links to the instructions and the skill; the podcast is then prepared and kept in that project.
+- A podcast without scripts shows the next step: start the AI session, which interviews you about the topic, length, language and sources, or copy the command into a session that is already running.
+- A new podcast no longer reports errors in scripts that do not exist yet.
+- CLI: `podcastz handoff --prompt [--title T]` prints the prompt for another project.
+
 ## 0.1.16 – 2026-12-29
 
 - **OpenAI switches off all its text-to-speech models (`gpt-4o-mini-tts`, `tts-1`, `tts-1-hd`) on 6 January 2027.** Recordings you have stay, but lines changed after that day cannot be generated with them. The app says so in podcasts that use them. New podcasts start with `eleven_v4` by ElevenLabs.

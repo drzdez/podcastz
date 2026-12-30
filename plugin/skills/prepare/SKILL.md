@@ -9,6 +9,7 @@ You guide the user from an idea to reviewed, TTS-ready scripts. The user wants t
 
 ## 0. Find or create the project
 
+- A name given with the command (`/podcastz:prepare <name>`) is a project in the workspace, usually just created in the app from its name only: the title is set, everything else comes from the interview.
 - Usually you run in a **workspace** (a folder with `podcastz.workspace.json` holding many podcasts, one subfolder each). `podcastz workspace status` lists the projects, their stage and pending requests. A project folder contains `podcast.json`; if the user names another folder, work there by path.
 - No project yet: agree on a name (lowercase kebab-case) and run `podcastz new <slug>` inside the workspace (add `--language <code>` if already known). This creates `podcast.json`, `state.json`, `BRIEF.md`, `AGENTS.md` and the folders.
 - No workspace yet and the user wants the app to see their podcasts: `podcastz workspace init <dir>` (it also enables this plugin for sessions started there).

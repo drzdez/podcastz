@@ -12,6 +12,7 @@
     rememberRecent, forgetRecent, projectStamp, type RecentEntry, type RepoInfo, type ProjectStamp,
     type WorkspaceStatus, type ProjectSummary, type Issue, type Source, type SourceList, type EpisodeView, type Estimate, type KeyStatus, type JobLine, type KeyCheck,
   } from '$lib/api';
+  import NewPodcast from '$lib/NewPodcast.svelte';
   import Help from '$lib/Help.svelte';
   import Episodes from '$lib/Episodes.svelte';
   import Sources from '$lib/Sources.svelte';
@@ -57,11 +58,8 @@
   // podcast folders outside the workspace: podcastz works on them but does not manage their storage
   let externals = $state<ProjectSummary[]>([]);
   let newOpen = $state(false);
-  let newSlug = $state('');
-  let newTitle = $state('');
-  let newLang = $state('');
-  let newSpeakers = $state('MODERATOR, GUEST');
-  let languages = $state<{ code: string; name: string }[]>([]);
+  let promptCopied = $state(false);
+  let loaded = $state(false);
   // scripts changed on disk (by the AI session or an editor) since the project was loaded
   interface EpisodeChange { episode: string; kind: 'changed' | 'new' | 'renumbered' | 'removed'; from?: string; lines: number[] }
   let scriptChange = $state<{ episodes: EpisodeChange[]; at: number } | null>(null);
@@ -154,19 +152,30 @@
     catch (e) { estimate = null; estimateError = String((e as Error).message ?? e); }
   }
 
-  async function chooseWorkspace() {
-    const dir = await pickFolder({ directory: true, title: 'podcastz workspace' });
-    if (typeof dir === 'string') await useWorkspace(dir);
+  /** The one folder for own podcasts; a folder used for the first time is prepared after a confirmation. */
+  async function choosePlace(): Promise<boolean> {
+    const dir = await pickFolder({ directory: true, title: 'The folder for all my podcasts' });
+    if (typeof dir !== 'string') return false;
+    try {
+      let place = dir;
+      try { place = (await cli<WorkspaceStatus>(['workspace', 'status'], dir)).workspace; }
+      catch (e) {
+        if (!String((e as Error).message ?? e).startsWith('Not inside a podcastz workspace')) throw e;
+        if (!confirm(`Keep all your podcasts in this folder?\n\n${dir}\n\nEvery podcast gets its own subfolder. podcastz adds its settings here `
+          + '(podcastz.workspace.json, .claude/settings.json, .gitignore entries for generated audio); your files stay as they are.')) return false;
+        await cli(['workspace', 'init', dir], dir);
+      }
+      status = await cli<WorkspaceStatus>(['workspace', 'status'], place);
+      await useWorkspace(place);
+      return true;
+    } catch (e) { notice = String((e as Error).message ?? e); return false; }
   }
 
   async function useWorkspace(dir: string) {
     workspace = dir;
     await setSetting('workspace', dir);
     await refresh();
-    if (!status) {
-      error = '';
-      notice = 'This folder is not a podcastz workspace yet. "Make it a workspace" prepares it for your podcasts and the AI session.';
-    } else {
+    if (status) {
       notice = '';
       await setWorkspace(status.workspace);
       recent = await rememberRecent({ kind: 'workspace', dir: status.workspace, external: false, repo: status.repo ?? null,
@@ -185,40 +194,34 @@
     else await openProjectDir(e.dir);
   }
 
-  async function initWorkspace() {
-    try {
-      await cli(['workspace', 'init', workspace], workspace);
-      await useWorkspace(workspace);
-    } catch (e) { error = String((e as Error).message ?? e); }
-  }
-
   const slugify = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-  async function openNew() {
-    newOpen = true;
-    if (!languages.length) {
-      try {
-        const r = await cli<{ languages: Record<string, { name: string }> }>(['languages']);
-        languages = Object.entries(r.languages).map(([code, l]) => ({ code, name: l.name }));
-      } catch { languages = []; }
-    }
+  /** Create an own podcast from its name; returns what went wrong, or ''. */
+  async function createPodcast(title: string): Promise<string> {
+    if (!status) return 'Choose the folder for your podcasts first.';
+    try {
+      const name = slugify(title) || `podcast-${new Date().toISOString().slice(0, 10)}`;
+      const r = await cli<{ dir: string }>(['new', name, '--title', title], status.workspace);
+      status = await cli<WorkspaceStatus>(['workspace', 'status'], status.workspace);
+      newOpen = false; notice = '';
+      slug = r.dir; tab = 'project'; projectView = 'sources';
+      return '';
+    } catch (e) { return String((e as Error).message ?? e); }
   }
 
-  async function createPodcast() {
-    if (!status) return;
-    const s = slugify(newSlug || newTitle);
-    if (!s) { notice = 'Give the podcast a name.'; return; }
+  /** What the AI session is asked to do with a podcast that has no scripts yet. */
+  const prepareCommand = $derived(project ? `/podcastz:prepare ${project.slug}` : '');
+  async function copyPrepare() {
+    try { await navigator.clipboard.writeText(prepareCommand); promptCopied = true; setTimeout(() => (promptCopied = false), 3000); }
+    catch { notice = `Write this in the AI session: ${prepareCommand}`; }
+  }
+  async function startInterview() {
+    if (!status || !project) return;
     try {
-      const args = ['new', s, '--speakers', newSpeakers];
-      if (newTitle.trim()) args.push('--title', newTitle.trim());
-      if (newLang) args.push('--language', newLang);
-      const r = await cli<{ dir: string }>(args, status.workspace);
-      newOpen = false; newSlug = ''; newTitle = '';
-      await refresh();
-      slug = r.dir; tab = 'project';
-      notice = 'Podcast created. Start the AI session and run /podcastz:prepare for the interview, or put scripts into its text folder.';
-    } catch (e) { notice = String((e as Error).message ?? e); }
+      await openSession(status.workspace, false, false, client, project.slug);
+      notice = 'The AI session started in a terminal window. Answer its questions there; sources and scripts appear here.';
+    } catch (e) { notice = String(e); }
   }
 
   async function loadExternals() {
@@ -228,6 +231,7 @@
       try { found.push(await cli<ProjectSummary>(['info', d], d)); } catch { /* folder gone: keep it listed in settings only */ }
     }
     externals = found;
+    loaded = true;
   }
 
   /** Open a podcast folder: one of the workspace's projects, or a folder elsewhere (remembered in the list). */
@@ -309,7 +313,7 @@
     const parts = (['changed', 'new', 'renumbered', 'removed'] as const).filter(n).map((k) => `${n(k)} ${k}`);
     return parts.join(', ');
   });
-  const checkErrors = $derived(issues.filter((i) => i.level === 'error').length);
+  const checkErrors = $derived(project?.episodes ? issues.filter((i) => i.level === 'error').length : 0); // nothing to check before the first script
   /** Episodes whose audio is missing or older than the script. */
   const audioToDo = $derived(estimate?.episodes.filter((e) => e.status !== 'current') ?? []);
   const faulty = $derived(estimate?.episodes.reduce((n, e) => n + e.faulty, 0) ?? 0);
@@ -582,7 +586,7 @@
   <header>
     <h1>podcastz</h1>
     <nav>
-      <button class:active={tab === 'workspace'} onclick={() => (tab = 'workspace')}>Workspace</button>
+      <button class:active={tab === 'workspace'} onclick={() => (tab = 'workspace')}>Podcasts</button>
       <button class:active={tab === 'project'} disabled={!slug} onclick={() => (tab = 'project')}
         title={project ? tip(project.title ?? project.slug, project.dir, project.repo, project.external ? 'Podcast of another project' : 'Own podcast') : ''}>
         {project?.slug ?? 'Project'}{#if scriptChange}<span class="dot" title="The script changed">●</span>{/if}
@@ -663,11 +667,12 @@
 
   {#if tab === 'workspace'}
     <section>
-      <div class="row">
-        <input bind:value={workspace} placeholder="Workspace folder" onchange={() => useWorkspace(workspace)} />
-        <button onclick={chooseWorkspace}>Choose…</button>
-        {#if workspace && !status}<button onclick={initWorkspace}>Make it a workspace</button>{/if}
-      </div>
+      {#if newOpen || (loaded && !status?.projects.length && !externals.length)}
+        <NewPodcast place={status?.projects_dir ?? null} onPlace={choosePlace} onCreate={createPodcast} onOpenFolder={addExternal}
+          onClose={newOpen ? () => (newOpen = false) : undefined} />
+      {:else}
+        <div class="row"><button class="primary start" onclick={() => (newOpen = true)}>+ Start a new podcast</button></div>
+      {/if}
       {#if recent.length}
         <div class="history">
           <small>Recent:</small>
@@ -683,35 +688,14 @@
           {/each}
         </div>
       {/if}
-      {#if !workspace}<p><small>Choose the folder for your own podcasts (podcastz keeps one subfolder per podcast there), or open a podcast folder that belongs to another project below.</small></p>{/if}
-      {#if status}
-        <div class="root">
-          <div>
-            <strong>Podcast projects folder:</strong> <code>{status.projects_dir}</code>
-            <br /><small>Every podcast is one subfolder here, with its sources, scripts, work and audio. If this folder is a git
-              repository, scripts and metadata can be committed; generated audio and caches are always in <code>.gitignore</code>.</small>
-          </div>
-          <button onclick={() => openPath(status!.projects_dir)}>Open folder</button>
-          <button class="primary" onclick={openNew}>Add podcast</button>
-        </div>
-        {#if newOpen}
-          <div class="newform">
-            <label>Name <input bind:value={newTitle} placeholder="How DNS works" oninput={() => (newSlug = slugify(newTitle))} /></label>
-            <label>Folder <input bind:value={newSlug} placeholder="how-dns-works" /></label>
-            <label>Audio language
-              <select bind:value={newLang}>
-                <option value="">decide in the interview</option>
-                {#each languages as l}<option value={l.code}>{l.name}</option>{/each}
-              </select>
-            </label>
-            <label>Speakers <input bind:value={newSpeakers} /></label>
-            <div class="row">
-              <button class="primary" onclick={createPodcast}>Create</button>
-              <button onclick={() => (newOpen = false)}>Cancel</button>
-              <small>Creates the folder structure (podcast.json, BRIEF.md, AGENTS.md, sources, text, audio). The AI session then interviews you and writes the scripts.</small>
-            </div>
-          </div>
-        {/if}
+      <h3>My podcasts</h3>
+      {#if !status}
+        <p><small>They are all kept in one folder of your choice, for example a repository.</small></p>
+        <button onclick={choosePlace}>Choose the folder with my podcasts…</button>
+      {:else}
+        <p class="place"><small>Kept in <code>{status.projects_dir}</code>, one subfolder each.</small>
+          <button class="link" onclick={() => openPath(status!.projects_dir)}>Open folder</button>
+          <button class="link" onclick={choosePlace}>Change…</button></p>
         <table>
           <thead><tr><th>Podcast</th><th>Stage</th><th>Episodes</th><th>Sources</th><th></th></tr></thead>
           <tbody>
@@ -730,7 +714,7 @@
                   <button onclick={() => openPath(p.dir)} title={p.dir}>Folder</button></td>
               </tr>
             {:else}
-              <tr><td colspan="5">No podcasts yet. Start the AI session and ask for a new podcast.</td></tr>
+              <tr><td colspan="5">No podcasts yet.</td></tr>
             {/each}
           </tbody>
         </table>
@@ -744,9 +728,8 @@
         {/if}
       {/if}
 
-      <h3>Podcast folders elsewhere</h3>
-      <p><small>podcastz can work on a podcast folder anywhere (for example one kept in another repository). It checks scripts and makes
-        audio there, but it does not manage that folder's storage, git or backups.</small></p>
+      <h3>Podcasts of other projects</h3>
+      <p><small>Kept in the project they belong to, for example another repository. podcastz checks their scripts and makes the audio there.</small></p>
       {#if externals.length}
         <table>
           <tbody>
@@ -773,6 +756,26 @@
       <h2>{project.title ?? project.slug}</h2>
       <p><small>{project.state.stage}: {project.state.message ?? ''}</small>
         <button onclick={() => openPath(projectDir)}>Open folder</button></p>
+      {#if !project.episodes}
+        <div class="next">
+          {#if project.external}
+            <strong>There are no scripts yet.</strong> The AI session of {project.repo?.name ?? 'the project it belongs to'} writes them; they appear here by themselves.
+          {:else}
+            <p><strong>Next step: tell the AI session what the podcast should be about.</strong>
+              It asks about the topic, length, language and sources, then finds sources for you to approve and writes the scripts. Then you make the audio here.</p>
+            {#if sessionAlive}
+              <p>An AI session for your podcasts is running. Paste this there:</p>
+              <div class="row"><code>{prepareCommand}</code>
+                <button class="primary" onclick={copyPrepare}>{promptCopied ? '✓ Copied' : 'Copy'}</button>
+                <button onclick={startInterview}>Start another session instead</button></div>
+            {:else}
+              <div class="row"><button class="primary" onclick={startInterview}>Start the AI session</button>
+                <small>or paste <code>{prepareCommand}</code> into a session you have open in the podcasts folder</small>
+                <button onclick={copyPrepare}>{promptCopied ? '✓ Copied' : 'Copy'}</button></div>
+            {/if}
+          {/if}
+        </div>
+      {/if}
       {#if scriptChange}
         <div class="changed" role="status">
           <div class="line">
@@ -1003,14 +1006,13 @@
   .dropdown { position: absolute; top: 100%; left: 0; z-index: 20; background: white; border: 1px solid #d9dde5; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); min-width: 300px; padding: 4px; display: flex; flex-direction: column; }
   .dropdown button { text-align: left; display: flex; justify-content: space-between; gap: 10px; border: none; padding: 8px 10px; }
   .dropdown button:hover { background: #eef3fc; }
-  .root { display: flex; gap: 10px; align-items: center; background: white; border: 1px solid #e3e6ec; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
-  .root > div { flex: 1; }
-  .root code { font-size: 13px; }
+  .place { display: flex; gap: 12px; align-items: center; margin: 0 0 8px; }
   button.primary { background: #1e4fa8; border-color: #1e4fa8; color: white; }
-  .newform { background: white; border: 1px solid #b6cdf5; border-radius: 8px; padding: 12px 14px; margin: 0 0 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
-  .newform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4b5563; }
-  .newform .row { grid-column: 1 / -1; margin: 0; }
-  select { padding: 6px 8px; border: 1px solid #c7ccd6; border-radius: 6px; }
+  .start { font-size: 15px; padding: 9px 18px; }
+  .next { background: #f3f6fc; border: 1px solid #b6cdf5; border-radius: 8px; padding: 12px 16px; margin: 0 0 14px; }
+  .next p { margin: 0 0 8px; }
+  .next .row { margin: 0; flex-wrap: wrap; }
+
   .steps { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; font-size: 13px; color: #4b5563; }
   .steps button { width: 100%; }
   .all { margin: 12px 0 18px; padding-top: 12px; border-top: 1px solid #d5dae3; font-size: 13px; color: #4b5563; }
