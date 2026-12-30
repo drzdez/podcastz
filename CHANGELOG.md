@@ -2,6 +2,13 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.19 – 2026-12-30
+
+- **Each podcast has its own AI session.** *Start* in an open podcast opens the session in a new window, in the folder of that podcast, so topics and sources of different podcasts do not mix. *Continue* goes on with the earlier conversation of that podcast, *Show* brings its window to the front, and the list of podcasts shows where a session is running.
+- Requests for the AI session are left in the *Sources* tab of a podcast and only the session of that podcast gets them. The common field on the first page is gone.
+- The podcastz plugin is enabled for each podcast by itself, also for podcasts made earlier (when you press *Start*). One session over all podcasts, started by hand in their common folder, still works.
+- CLI: `podcastz new` enables the plugin in the new podcast, `podcastz workspace session <podcast>` in an existing one.
+
 ## 0.1.18 – 2026-12-30
 
 - **Where podcasts are kept.** At the first start the app asks where your podcasts should be safe: texts and sources in a Git repository and recordings copied to a backed-up folder (OneDrive, Google Drive, a network drive) or S3 storage; or, without Git, everything in one backed-up folder. Later it is in Settings, where a folder can also be made a Git repository and connected to its remote.
