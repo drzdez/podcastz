@@ -7,7 +7,8 @@ name: Release
 # 2. build (build-app.yml): each platform freezes the Python CLI (PyInstaller one-folder build, bundled as a resource)
 #    and builds the Tauri app with signed updater artifacts into that draft;
 # 3. publish: after the Windows and Linux builds succeeded, publishes the draft as the latest release and
-#    checks that the in-app update check finds it (releases/latest/download/latest.json);
+#    checks that the in-app update check finds it (releases/latest/download/latest.json); then deletes
+#    releases older than the last two (their tags stay);
 # 4. build-macos: runs alongside and adds the macOS installers when they are done, also after publishing.
 # Windows installers (.msi and NSIS -setup.exe, both per-machine) are not code-signed; only the
 # updater artifacts are signed with the minisign key (secrets TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]).
@@ -105,3 +106,15 @@ jobs:
             sleep 10
           done
           echo "latest.json does not announce $v (got: $got)"; exit 1
+      - name: Keep only the last two releases
+        # the tags stay, so every version can still be built from source; a failure here does not fail the release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 --json tagName,publishedAt \
+            --jq 'sort_by(.publishedAt) | reverse | .[2:][].tagName' | while read -r tag; do
+            [ "$tag" = "$GITHUB_REF_NAME" ] && continue
+            echo "deleting release $tag"
+            gh release delete "$tag" --yes -R "$GITHUB_REPOSITORY" < /dev/null
+          done

@@ -2,6 +2,10 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.21 – 2026-12-30
+
+- Only the last two versions are kept on the GitHub Releases page; older ones are removed when a new version is published. Their source code stays available under its tag. Nothing changes in the app itself.
+
 ## 0.1.20 – 2026-12-30
 
 - **A tested structure for learning podcasts.** Scripts now open with the episode number, title and what you will learn, go straight to the topic, take one question per chapter (explanation, everyday example, exact rule, typical trap), and end with a short summary and the number and title again. Greetings, guest introductions and goodbyes are left out: in a series played in a row they only delay the content. Another form is used when you ask for it in the interview.
