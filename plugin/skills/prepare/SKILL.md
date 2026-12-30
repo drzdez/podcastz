@@ -29,7 +29,7 @@ Record progress at every stage change: `podcastz state . <stage> -m "<short mess
 
 ## 1. Interview
 
-Ask a few questions at a time until you can write `BRIEF.md`: topic and what the user wants to understand afterwards, prior knowledge, audience, total length (one episode 8 to 15 minutes; more makes a series), level of detail (concepts and how they fit together vs. hands-on detail), audio language, sources (the user's files or links, the web, both) and what to avoid. Set `title` and `language` in `podcast.json`. Show a price with `podcastz quote --language <code> --hours <h>` and confirm the brief before research.
+Ask a few questions at a time until you can write `BRIEF.md`: topic and what the user wants to understand afterwards, prior knowledge, audience, total length (one episode 8 to 15 minutes; more makes a series), level of detail (concepts and how they fit together vs. hands-on detail), audio language, sources (the user's files or links, the web, both) and what to avoid. Set `title` and `language` in `podcast.json`, and a description for lists: `podcastz look . --description "<one or two sentences: what the listener learns>"` in the podcast's language. An icon and a picture are suggested by the title; if they do not fit, choose others (`podcastz look --themes`, `--icon`, `--cover`). Show a price with `podcastz quote --language <code> --hours <h>` and confirm the brief before research.
 
 ## 2. Research
 

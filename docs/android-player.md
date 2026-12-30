@@ -19,6 +19,15 @@ Status: version 0.1 is in `apps/android` (2026-12-30); the rest of this page is 
 
 Original proposal (2026-12-01). Technology per the devstack standard (ADR 0005 shared Rust core, ADR 0008 audio playback), reference project for the Android build setup: another personal app with `apps/android` + a Rust core. Decisions by the maintainer: lives in this repository, import by file picker plus an optional "newest audio in Downloads", distributed as an APK from GitHub Releases first.
 
+## Behaviour of the standalone app (since 0.2.0)
+
+- **First screen: only podcasts**, one card each: name (large), description (small, can be hidden), picture or icon or nothing (a setting). It does not play by itself.
+- **A tap on a podcast** opens it and goes on playing where the listener stopped in it. Its page lists only the names of episodes.
+- **A tap on an episode** plays it. The text opens by a double tap, a long press or the button *Text*, or always, when the listener turns it on in Settings.
+- **The playing episode** is marked over the whole row and stays on the screen: the list scrolls to it when it changes, and four seconds after the listener scrolled away.
+- ***All podcasts*** or Back leads to the first screen and pauses. Another app, a dark screen or a call notification do not count as leaving; opening the app from the notification shows what is playing.
+- A look changed on the phone (*Appearance*) is kept beside the package and survives its updates.
+
 ## What it does
 
 - Plays podcastz episodes with their **script tree**: podcast → episode → chapter → replica (speaker and text). The replica being spoken is highlighted; tapping a chapter or replica plays from there.

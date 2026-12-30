@@ -64,6 +64,29 @@ class LibraryTest {
         assertTrue(root.isDirectory)
     }
 
+    @Test fun lookOfThePackageAndOfTheListener() {
+        val library = Library(root)
+        fun add(icon: String) = library.importPackage(zip("podcast.json" to String(index("DNS", byteArrayOf(1)))
+            .replaceFirst("{", "{\"description\":\"Names\",\"icon\":\"$icon\",\"cover\":\"cover.png\",").toByteArray(), "01-a.mp3" to byteArrayOf(1), "cover.png" to byteArrayOf(5)).inputStream())
+        add("A")
+        fun now() = library.podcasts().single()
+        assertEquals(listOf("Names", "A", "cover.png", false), now().run { listOf(description, icon, cover?.name, ownLook) })
+        library.setLook("dns", icon = " Z ")
+        library.setLook("dns", cover = byteArrayOf(7))
+        library.setLook("../x", icon = "Z")
+        add("B") // an update keeps the choice of the listener
+        assertEquals("Z", now().icon)
+        assertArrayEquals(byteArrayOf(7), now().cover!!.readBytes())
+        library.setLook("dns", icon = "")
+        assertEquals("B", now().icon)
+        library.resetLook("dns")
+        assertEquals(listOf("B", "cover.png", false), now().run { listOf(icon, cover?.name, ownLook) })
+        library.setLook("dns", icon = "Z")
+        library.delete("dns")
+        assertEquals(emptyList<String>(), File(tmp.root, "looks").list()!!.toList())
+        assertEquals(listOf(1, 4), listOf(sample(500, 300, 200), sample(4000, 3000, 700)))
+    }
+
     @Test fun finishesAfterAnInterruptedReplacement() {
         Library(root).importPackage(zip("podcast.json" to index("DNS", byteArrayOf(1)), "01-a.mp3" to byteArrayOf(1)).inputStream())
         File(root, "dns").renameTo(File(root, ".old-dns"))

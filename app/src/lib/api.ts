@@ -6,8 +6,10 @@ export type Stage = 'interview' | 'research' | 'script' | 'review' | 'ready';
 
 export interface ProjectState { stage?: Stage; message?: string; updated?: string }
 export interface RepoInfo { name: string; root: string; about: string }
+/** How a podcast looks in lists (`podcastz look`); `chosen` = set by the user, the rest is suggested. */
+export interface PodcastLook { description: string; icon: string; cover: string; chosen: string[]; version: string }
 export interface ProjectSummary {
-  slug: string; dir: string; owner?: 'own' | 'client'; repo?: RepoInfo | null; title?: string; language?: string | null; state: ProjectState; episodes: number;
+  slug: string; dir: string; owner?: 'own' | 'client'; repo?: RepoInfo | null; title?: string; language?: string | null; look: PodcastLook; state: ProjectState; episodes: number;
   sources: { proposed: number; approved: number; rejected: number };
   /** The AI session of this podcast (only in `workspace status`). */
   session?: SessionInfo | null;

@@ -16,7 +16,11 @@ class ImportError(val kind: Kind, val detail: String = "") : Exception("$kind $d
     enum class Kind { NOT_A_PACKAGE, DAMAGED }
 }
 
-data class Podcast(val id: String, val title: String, val episodes: List<Item>) {
+data class Podcast(
+    val id: String, val title: String, val episodes: List<Item>, val description: String = "", val icon: String = "", val cover: File? = null,
+    /** The listener chose another icon or picture on this phone. */
+    val ownLook: Boolean = false,
+) {
     /** [id] is `podcast/episode`, unique in the app and the key of the saved position. */
     data class Item(val id: String, val title: String, val audio: File, val manifest: File?, val durationMs: Long, val optional: Boolean)
 }
@@ -24,8 +28,9 @@ data class Podcast(val id: String, val title: String, val episodes: List<Item>) 
 /**
  * The podcasts on the phone: one folder each in [root], with the content of its package. A package is unpacked beside
  * and takes the place of the older one only when all recordings are complete, so a failed import changes nothing.
+ * An icon or a picture chosen on the phone is in [looks], so an update of the podcast keeps it.
  */
-class Library(private val root: File) {
+class Library(private val root: File, private val looks: File = File(root.parentFile, "looks")) {
 
     init {
         root.mkdirs()
@@ -41,11 +46,31 @@ class Library(private val root: File) {
 
     private fun read(dir: File): Podcast {
         val p = PodcastPackage.parse(File(dir, INDEX).readText())
+        val own = File(looks, p.id)
+        val icon = File(own, ICON).takeIf { it.isFile }?.readText()
+        val cover = File(own, COVER).takeIf { it.isFile }
         return Podcast(p.id, p.title, p.episodes.map { e ->
             Podcast.Item("${p.id}/${e.id}", e.title, File(dir, e.audio), e.manifest?.let { File(dir, it) }?.takeIf { it.isFile },
                 ((e.duration ?: 0.0) * 1000).toLong(), e.optional)
-        })
+        }, p.description, icon ?: p.icon.ifEmpty { if (p.id == OTHERS) "\uD83C\uDFA7" else "" }, cover ?: p.cover?.let { File(dir, it) }?.takeIf { it.isFile },
+            icon != null || cover != null)
     }
+
+    /** What the listener chose for a podcast on this phone; null leaves it as it is. */
+    fun setLook(podcastId: String, icon: String? = null, cover: ByteArray? = null) {
+        if (podcasts().none { it.id == podcastId }) return
+        val dir = File(looks, podcastId).apply { mkdirs() }
+        for ((name, data) in listOf(ICON to icon?.trim()?.take(16)?.toByteArray(), COVER to cover)) {
+            if (data == null) continue
+            val file = File(dir, name)
+            if (data.isEmpty()) { file.delete(); continue }
+            val part = File(dir, "$name.part").apply { writeBytes(data) }
+            Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    /** Back to the look the podcast came with. */
+    fun resetLook(podcastId: String) { if (podcasts().any { it.id == podcastId }) File(looks, podcastId).deleteRecursively() }
 
     /** Adds or updates a podcast from a package. */
     fun importPackage(input: InputStream): PodcastPackage {
@@ -69,7 +94,7 @@ class Library(private val root: File) {
             catch (e: IllegalArgumentException) { throw ImportError(ImportError.Kind.NOT_A_PACKAGE, e.message.orEmpty().lineSequence().first()) }
             if (p.id == OTHERS) throw ImportError(ImportError.Kind.NOT_A_PACKAGE, "bad podcast id")
             for (e in p.episodes) if (sums[e.audio] != e.sha256) throw ImportError(ImportError.Kind.DAMAGED, e.audio)
-            val listed = p.episodes.flatMapTo(hashSetOf(INDEX)) { listOfNotNull(it.audio, it.manifest) }
+            val listed = p.episodes.flatMapTo(hashSetOf(INDEX)) { listOfNotNull(it.audio, it.manifest) } + listOfNotNull(p.cover)
             new.listFiles().orEmpty().filter { it.name !in listed }.forEach { it.delete() }
             replace(p.id, new)
             return p
@@ -97,7 +122,11 @@ class Library(private val root: File) {
 
     fun manifest(item: Podcast.Item): EpisodeManifest? = item.manifest?.let { f -> runCatching { EpisodeManifest.parse(f.readText()) }.getOrNull() }
 
-    fun delete(podcastId: String) { if (podcasts().any { it.id == podcastId }) File(root, podcastId).deleteRecursively() }
+    fun delete(podcastId: String) {
+        if (podcasts().none { it.id == podcastId }) return
+        File(root, podcastId).deleteRecursively()
+        File(looks, podcastId).deleteRecursively()
+    }
 
     private fun replace(id: String, new: File) {
         val dir = File(root, id)
@@ -127,6 +156,8 @@ class Library(private val root: File) {
         /** The podcast of recordings added one by one; packages cannot use the name. */
         const val OTHERS = "other-recordings"
         private const val INDEX = "podcast.json"
+        private const val ICON = "icon.txt"
+        private const val COVER = "cover"
         private const val NEW = ".new-"
         private const val OLD = ".old-"
     }

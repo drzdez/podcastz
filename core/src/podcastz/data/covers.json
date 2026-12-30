@@ -1,0 +1,27 @@
+{
+  "note": "Built-in pictures (covers/<id>.png, drawn by scripts/covers.mjs). A podcast without a chosen look gets the one whose keywords (starts of words, without accents) fit its title, description and episode titles best; `weak` words count half and once. On a tie the earlier one.",
+  "themes": [
+    {"id": "card-game", "name": "Card game", "icon": "🃏", "keywords": ["karetni", "karty", "card", "poker"]},
+    {"id": "strategy", "name": "Go and strategy", "icon": "⚫", "keywords": ["=go", "=baduk", "=weiqi", "strateg", "sach", "chess"]},
+    {"id": "board-game", "name": "Board game", "icon": "🎲", "keywords": ["deskov", "stolni hr", "board game", "boardgame", "brettspiel"], "weak": ["=hra", "=hry", "=hre", "=game", "=games", "=spiel"]},
+    {"id": "aviation", "name": "Aviation", "icon": "✈️", "keywords": ["letect", "letadl", "letist", "pilot", "aviation", "aircraft", "airport", "flight", "=drony", "drone"]},
+    {"id": "maps", "name": "Maps", "icon": "🗺️", "keywords": ["=gis", "map", "geograf", "geograph", "navigac", "navigat"]},
+    {"id": "shooting", "name": "Shooting and safety", "icon": "🎯", "keywords": ["zbran", "zbrojni", "strel", "firearm", "=gun", "=guns", "shooting"]},
+    {"id": "law", "name": "Law", "icon": "⚖️", "keywords": ["zakon", "=pravo", "=prava", "pravni", "soud", "=law", "=laws", "legal", "court", "smlouv", "contract"]},
+    {"id": "internet", "name": "Internet", "icon": "🌐", "keywords": ["internet", "=dns", "=web", "network", "=site", "=siti", "=http"]},
+    {"id": "computers", "name": "Computers", "icon": "💻", "keywords": ["pocitac", "program", "software", "comput", "=linux", "=windows", "=api", "kod", "=code", "coding", "=ai"]},
+    {"id": "data", "name": "Data", "icon": "📊", "keywords": ["=data", "datab", "statisti", "analy"]},
+    {"id": "space", "name": "Space", "icon": "🪐", "keywords": ["vesmir", "kosm", "planet", "astro", "=space", "hvezd"]},
+    {"id": "science", "name": "Science", "icon": "⚛️", "keywords": ["=veda", "=vedy", "vedeck", "fyzik", "physic", "chemi", "science", "svetl", "atom", "matemat", "math"]},
+    {"id": "history", "name": "History", "icon": "🏛️", "keywords": ["histor", "dejin", "valk", "=war", "=wars", "antik", "ancient", "stredovek"]},
+    {"id": "nature", "name": "Nature", "icon": "🌲", "keywords": ["prirod", "nature", "=les", "=lesy", "zahrad", "garden", "zvire", "animal", "rostlin", "plant", "ekolog", "ecolog"]},
+    {"id": "health", "name": "Health", "icon": "❤️", "keywords": ["zdrav", "health", "medic", "lekar", "nemoc", "vyziv", "nutrition", "prvni pomoc", "first aid"]},
+    {"id": "music", "name": "Music", "icon": "🎵", "keywords": ["hudb", "hudeb", "music", "pisn", "song", "kytar", "guitar"]},
+    {"id": "language", "name": "Languages", "icon": "💬", "keywords": ["jazyk", "language", "anglict", "nemcin", "=english", "=german", "gramati", "grammar"]},
+    {"id": "money", "name": "Money", "icon": "💰", "keywords": ["penez", "penize", "financ", "=dan", "=dane", "=tax", "=taxes", "invest", "ucetn", "account", "ekonom", "econom", "money"]},
+    {"id": "cooking", "name": "Cooking", "icon": "🍲", "keywords": ["vareni", "kuchar", "recept", "cooking", "recipe", "=food", "jidl"]},
+    {"id": "travel", "name": "Travel", "icon": "⛵", "keywords": ["cestov", "travel", "dovolen", "holiday", "=trip"]},
+    {"id": "learning", "name": "Learning", "icon": "📘", "keywords": ["skol", "school", "zkousk", "=exam", "studi", "ucebn", "kurz", "course", "literatur", "=knihy", "=books"]},
+    {"id": "podcast", "name": "Podcast", "icon": "🎧", "keywords": []}
+  ]
+}

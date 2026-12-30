@@ -55,6 +55,11 @@ data class PodcastPackage(
     val title: String,
     val language: String? = null,
     val episodes: List<Entry>,
+    val description: String = "",
+    /** An emoji or a letter or two. */
+    val icon: String = "",
+    /** File name of a square picture in the package. */
+    val cover: String? = null,
 ) {
     @Serializable
     data class Entry(
@@ -78,7 +83,7 @@ data class PodcastPackage(
             require(Regex("[a-z0-9][a-z0-9-]*").matches(p.id)) { "bad podcast id" }
             require(p.episodes.isNotEmpty()) { "no episodes" }
             require(p.episodes.map { it.id }.toSet().size == p.episodes.size) { "an episode is listed twice" }
-            for (e in p.episodes) for (name in listOfNotNull(e.id, e.audio, e.manifest)) {
+            for (name in p.episodes.flatMap { listOfNotNull(it.id, it.audio, it.manifest) } + listOfNotNull(p.cover)) {
                 require(name.isNotBlank() && name != "." && name != ".." && name.none { it == '/' || it == '\\' || it < ' ' }) { "bad file name" }
             }
             return p

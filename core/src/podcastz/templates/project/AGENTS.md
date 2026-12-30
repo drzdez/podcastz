@@ -33,7 +33,7 @@ Ask, a few questions at a time, until you can write the brief:
 - language of the audio;
 - sources: the user's own files or links, the web, or both; anything to avoid.
 
-Write `BRIEF.md`, set `title` and `language` in `podcast.json`, and confirm the brief with the user before research.
+Write `BRIEF.md`, set `title` and `language` in `podcast.json`, write one or two sentences for the list of podcasts with `podcastz look . --description "…"`, and confirm the brief with the user before research.
 
 ## 2. Research (stage `research`)
 

@@ -39,7 +39,7 @@ def test_package_follows_the_schemas_and_keeps_private_things_out(p, tmp_path, c
     r = json.loads(capsys.readouterr().out)
     assert r['episodes'] == ['01-names', '02-zones'] and r['missing'] == ['03-records'] and r['untimed'] == ['02-zones']
     with zipfile.ZipFile(out) as z:
-        assert sorted(z.namelist()) == ['01-names.json', '01-names.mp3', '02-zones.mp3', 'podcast.json']
+        assert sorted(z.namelist()) == ['01-names.json', '01-names.mp3', '02-zones.mp3', 'cover.png', 'podcast.json']
         about, man = json.loads(z.read('podcast.json')), json.loads(z.read('01-names.json'))
         assert z.read('02-zones.mp3') == b'02-zones' * 100
         assert b'private-voice-id' not in b''.join(z.read(n) for n in z.namelist())

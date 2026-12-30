@@ -6,8 +6,6 @@
     <string name="imported">Added: %1$s</string>
     <string name="empty_title">No podcasts yet</string>
     <string name="empty_text">In podcastz on your computer open a podcast, tab Audio, and use Export for phone. Copy the file to the phone or a cloud drive and add it here. Single audio files work too.</string>
-    <string name="row">%1$d · %2$d min</string>
-    <string name="row_started">%1$d · %2$d min · at %3$s</string>
     <string name="optional">optional</string>
     <string name="continue_listening">Continue: %1$s</string>
     <string name="back">Back</string>
@@ -39,4 +37,27 @@
     <string name="mobile_data">Also over mobile data</string>
     <string name="check_now">Check now</string>
     <string name="checked">Last checked: %1$s</string>
+    <string name="view_title">List of podcasts</string>
+    <string name="view_show">Beside the name</string>
+    <string name="view_picture">Picture</string>
+    <string name="view_icon">Icon</string>
+    <string name="view_none">Nothing</string>
+    <string name="view_descriptions">Show descriptions</string>
+    <string name="view_open_text">Open the text when an episode starts</string>
+    <string name="view_open_text_hint">Off: a tap only plays. A double tap or the Text button opens the text.</string>
+    <string name="to_podcasts">‹ All podcasts</string>
+    <string name="now_playing">now playing</string>
+    <string name="text">Text</string>
+    <string name="play_episode">Play</string>
+    <string name="open_text">Play and open the text</string>
+    <string name="look">Appearance</string>
+    <string name="look_icon">Icon (an emoji)</string>
+    <string name="look_picture">Choose a picture…</string>
+    <string name="look_reset">Original appearance</string>
+    <string name="error_picture">This picture cannot be used.</string>
+    <string name="podcast_info">%1$s · %2$d min</string>
+    <plurals name="episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

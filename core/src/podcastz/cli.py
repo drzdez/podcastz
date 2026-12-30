@@ -19,6 +19,7 @@ Audio
   podcastz redo <project> -e 01 --line 5 | --faulty [--yes]   generate single lines again (paid)
   podcastz mix <project> [-e 01] [--out DIR] | publish <project> | prune <project> [--yes]
   podcastz pack <project> [-e 01] [--out FILE]   one ZIP with the episodes, their text and chapters for the phone app
+  podcastz look <project> [--description T] [--icon E] [--cover THEME|FILE] | look --themes   how it looks in lists
   podcastz phone config|status|save|on|off   folder for the phone app, updated after each generation
   podcastz recordings status|backup|restore <project>   second copy of the recordings (folder or S3 storage)
   podcastz recordings config [--folder DIR | --s3 --bucket B ... | --together | --none] | set-keys | delete-keys | test
@@ -41,7 +42,7 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, notes, package, phone, recordings, secrets_store, sources, storage, verify, voices
+from . import PodcastzError, __version__, look, notes, package, phone, recordings, secrets_store, sources, storage, verify, voices
 from . import workspace as wsmod
 from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
@@ -736,14 +737,38 @@ def _save_for_phone(p):
     say(text, {'event': 'phone', 'slug': p.slug, **r})
 
 
-def save_for_phone(p):
+def save_for_phone(p, done_='The recordings are finished'):
     """After generating: the package in the folder for the phone is replaced. Never spoils the finished work."""
     try:
         if phone.config()['path'] and phone.is_on(p) and phone.status(p)['episodes']:
             _save_for_phone(p)
     except (PodcastzError, OSError, ValueError) as e:
-        text = f'The recordings are finished, but not saved for the phone: {e}'
+        text = f'{done_}, but not saved for the phone: {e}'
         say(text, {'event': 'log', 'message': text})
+
+
+def cmd_look(a):
+    """The description, icon and picture of a podcast in lists; changed ones also go to the phone folder."""
+    if a.themes:
+        found = [{'id': t['id'], 'name': t['name'], 'icon': t['icon'],
+                  **({'image': look.data_uri('cover.png', look.builtin(t['id']))} if a.image else {})} for t in look.themes().values()]
+        return say('\n'.join(f'{t["id"]}: {t["icon"]} {t["name"]}' for t in found), {'themes': found})
+    if not a.project:
+        raise PodcastzError('look needs a project')
+    p = Project(a.project)
+    cover, image = a.cover, None
+    if cover == '-':
+        cover, image = None, sys.stdin.read()  # base64, from the app
+    elif cover and cover not in look.themes() and os.path.isfile(cover):
+        with open(cover, 'rb') as f:
+            cover, image = None, f.read(look.MAX_COVER + 1)
+    if any(x is not None for x in (a.description, a.icon, cover, image)):
+        look.change(p, a.description, a.icon, cover, image)
+        save_for_phone(p, 'The look is saved')
+    seen = look.of(p)
+    if a.image:
+        seen['image'] = look.data_uri(*look.picture(p, seen))
+    say(f'{seen["icon"]} {p.cfg.get("title") or p.slug} (picture: {seen["cover"]})' + (f'\n{seen["description"]}' if seen['description'] else ''), seen)
 
 
 def cmd_phone(a):
@@ -943,7 +968,7 @@ def repo_of(path):
 def project_summary(p):
     """What the app lists for a project: title, language, stage, episodes, sources, folder, its repository."""
     return {'slug': p.slug, 'dir': p.dir, 'title': p.cfg.get('title'), 'language': p.lang, 'state': p.state(),
-            'episodes': len(p.episodes()), 'owner': p.cfg.get('owner', {}).get('kind', 'own'),
+            'episodes': len(p.episodes()), 'look': look.of(p), 'owner': p.cfg.get('owner', {}).get('kind', 'own'),
             'sources': {st: len(sources.items(p, st)) for st in sources.STATUSES}, 'repo': repo_of(p.dir),
             'speakers': p.cfg.get('speakers', []), 'voices': p.cfg.get('voices', {}),
             'tts': {'provider': p.cfg.get('tts', {}).get('provider'), 'model': p.cfg.get('tts', {}).get('model')}}
@@ -1266,6 +1291,13 @@ def main(argv=None):
     s.add_argument('--link', metavar='URL', help='web address of the place, saved with the podcasts')
     s.add_argument('--together', action='store_true', help='config: the podcasts folder itself is backed up')
     s.add_argument('--none', action='store_true', help='config: no copy')
+    s = cmd('look', cmd_look, project=False)
+    s.add_argument('project', nargs='?', help='project folder or slug')
+    s.add_argument('--description', metavar='TEXT', help='one or two sentences; empty removes it')
+    s.add_argument('--icon', metavar='EMOJI', help='empty returns to the suggested one')
+    s.add_argument('--cover', metavar='THEME|FILE', help='a built-in picture or an own one (PNG, JPEG, WebP), - reads base64 from stdin, empty returns to the suggested one')
+    s.add_argument('--themes', action='store_true', help='list the built-in pictures')
+    s.add_argument('--image', action='store_true', help='add the picture as a data URI')
     s = cmd('phone', cmd_phone, project=False)
     s.add_argument('action', choices=['config', 'status', 'save', 'on', 'off'])
     s.add_argument('project', nargs='*', help='project folders or slugs')

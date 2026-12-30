@@ -2,6 +2,13 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.26 – 2026-12-30
+
+- **Every podcast has a picture, an icon and, if you write one, a short description.** Podcasts without a choice of yours get one of 22 built-in pictures by their title and episodes. Change them at the top of the podcast (*Description, icon and picture…*), also to your own picture.
+- The list of podcasts shows pictures, icons or names only, as you choose.
+- The look goes to the phone with the podcast; the podcastz app for Android 0.2.0 shows it. Podcasts already in the phone folder offer *Save now* once.
+- In the CLI: `podcastz look`.
+
 ## 0.1.25 – 2026-12-30
 
 - **Whether a podcast goes to the phone folder is ticked where you generate its audio**, at the top of *What the audio needs*, also before the first generation. Without a folder, ticking it asks for one.

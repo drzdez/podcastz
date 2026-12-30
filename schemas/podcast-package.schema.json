@@ -9,6 +9,9 @@
     "schema": { "const": 1 },
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "importing a package with the same id updates the podcast and keeps the listener's positions" },
     "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "description": "one or two sentences for a list; empty or missing: none" },
+    "icon": { "type": "string", "maxLength": 16, "description": "an emoji (or a letter or two) shown when no picture is" },
+    "cover": { "type": "string", "pattern": "^cover\\.(png|jpg|webp)$", "description": "file name of a square picture in the package" },
     "language": { "type": ["string", "null"] },
     "created": { "type": "string" },
     "episodes": {

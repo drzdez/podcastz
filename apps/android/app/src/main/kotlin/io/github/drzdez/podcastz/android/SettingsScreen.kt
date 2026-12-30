@@ -1,6 +1,7 @@
 package io.github.drzdez.podcastz.android
 
 import android.text.format.DateUtils
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,7 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-/** The shared OneDrive folder: its link, how often it is checked, and a check at once. */
+/** How the list looks; the shared OneDrive folder: its link, how often it is checked, and a check at once. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(app: App, onBack: () -> Unit) {
@@ -53,6 +55,17 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             Modifier.padding(inner).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             Arrangement.spacedBy(16.dp),
         ) {
+            val view by app.view.collectAsState()
+            Text(stringResource(R.string.view_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.view_show), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((show, label) in listOf(ListShow.PICTURE to R.string.view_picture, ListShow.ICON to R.string.view_icon, ListShow.NONE to R.string.view_none))
+                    FilterChip(view.show == show, { app.setView(view.copy(show = show)) }, { Text(stringResource(label)) })
+            }
+            SwitchRow(R.string.view_descriptions, view.descriptions) { app.setView(view.copy(descriptions = it)) }
+            SwitchRow(R.string.view_open_text, view.openText) { app.setView(view.copy(openText = it)) }
+            Text(stringResource(R.string.view_open_text_hint), style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
             Text(stringResource(R.string.folder_title), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.folder_text))
             OutlinedTextField(
@@ -73,13 +86,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         })
                     })
                 }
-                Row(
-                    Modifier.fillMaxWidth().toggleable(folder.mobileData, role = Role.Switch) { app.setFolder(folder.copy(mobileData = it)) },
-                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.mobile_data), Modifier.weight(1f))
-                    Switch(folder.mobileData, null)
-                }
+                SwitchRow(R.string.mobile_data, folder.mobileData) { app.setFolder(folder.copy(mobileData = it)) }
                 Button(app::checkNow, enabled = !adding) { Text(stringResource(R.string.check_now)) }
                 if (adding) LinearProgressIndicator(Modifier.fillMaxWidth())
                 val checked = remember(adding, folder) { app.store.settingNow(App.FOLDER_CHECKED)?.toLongOrNull() }
@@ -91,6 +98,14 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         }
     }
     Messages(app)
+}
+
+@Composable
+private fun SwitchRow(@StringRes label: Int, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Text(stringResource(label), Modifier.weight(1f))
+    Switch(on, null)
 }
 
 /** What the last import or check brought. */

@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import io.github.drzdez.podcastz.player.Episode
 import io.github.drzdez.podcastz.player.EpisodeSource
 import io.github.drzdez.podcastz.player.Folder
+import io.github.drzdez.podcastz.player.PlayerSettings
 import io.github.drzdez.podcastz.player.PlayerStore
 import io.github.drzdez.podcastz.player.service.PlayerConfig
 import io.github.drzdez.podcastz.player.service.PlayerHost
@@ -54,6 +55,10 @@ class App : Application(), PlayerHost {
         _folder.value = FolderSettings(
             store.settingNow(FOLDER_LINK).orEmpty(), store.settingNow(FOLDER_MINUTES)?.toIntOrNull() ?: FolderSettings().minutes, store.settingNow(FOLDER_MOBILE) == "1",
         )
+        _view.value = ViewSettings(
+            ListShow.entries.find { it.name == store.settingNow(VIEW_SHOW) } ?: ViewSettings().show,
+            store.settingNow(VIEW_DESCRIPTIONS) != "0", store.settingNow(VIEW_OPEN_TEXT) == "1",
+        )
         FolderWorker.schedule(this, _folder.value, changed = false)
         scope.launch { changes.withLock { reload() } }
     }
@@ -73,6 +78,31 @@ class App : Application(), PlayerHost {
             }
         }
     }
+
+    private val _view = MutableStateFlow(ViewSettings())
+    val view: StateFlow<ViewSettings> = _view
+
+    fun setView(new: ViewSettings) {
+        _view.value = new
+        store.saveSetting(VIEW_SHOW, new.show.name)
+        store.saveSetting(VIEW_DESCRIPTIONS, if (new.descriptions) "1" else "0")
+        store.saveSetting(VIEW_OPEN_TEXT, if (new.openText) "1" else "0")
+    }
+
+    private fun changeLook(change: () -> Unit) {
+        scope.launch {
+            changes.withLock {
+                try { kotlinx.coroutines.withContext(Dispatchers.IO) { change() } }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { message.value = getString(R.string.error_picture) } // a provider or a decoder may throw anything
+                reload()
+            }
+        }
+    }
+
+    fun setIcon(podcast: Podcast, icon: String) = changeLook { library.setLook(podcast.id, icon = icon) }
+    fun setPicture(podcast: Podcast, uri: Uri) = changeLook { library.setLook(podcast.id, cover = squarePicture(this, uri)) }
+    fun resetLook(podcast: Podcast) = changeLook { library.resetLook(podcast.id) }
 
     fun delete(podcast: Podcast) {
         scope.launch {
@@ -176,6 +206,9 @@ class App : Application(), PlayerHost {
     }
 
     companion object {
+        private const val VIEW_SHOW = "view_show"
+        private const val VIEW_DESCRIPTIONS = "view_descriptions"
+        private const val VIEW_OPEN_TEXT = "view_open_text"
         private const val FOLDER_LINK = "folder_link"
         private const val FOLDER_MINUTES = "folder_minutes"
         private const val FOLDER_MOBILE = "folder_mobile_data"
@@ -214,5 +247,15 @@ class PrefsStore(private val prefs: SharedPreferences) : PlayerStore {
 
     /** The position of a playing episode is saved every 5 s. [id] is a podcast or an episode. */
     fun isPlaying(id: String) = System.nanoTime() - saved.second < 12_000_000_000 && (saved.first == id || saved.first.startsWith("$id/"))
-    override fun saveSetting(key: String, value: String) = prefs.edit { putString("setting:$key", value) }
+    override fun saveSetting(key: String, value: String) = prefs.edit {
+        putString("setting:$key", value)
+        // each podcast goes on with its own last episode
+        if (key == PlayerSettings.LAST_EPISODE) putString("last:${value.substringBefore('/')}", value)
+    }
+
+    /** The episode to go on with: the last played one of the podcast, otherwise its first. */
+    fun toResume(podcast: Podcast): Podcast.Item? {
+        val last = listOf(prefs.getString("last:${podcast.id}", null), settingNow(PlayerSettings.LAST_EPISODE))
+        return last.firstNotNullOfOrNull { id -> podcast.episodes.firstOrNull { it.id == id } } ?: podcast.episodes.firstOrNull()
+    }
 }

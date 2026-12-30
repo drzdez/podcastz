@@ -8,7 +8,7 @@ import json
 import os
 import zipfile
 
-from . import PodcastzError
+from . import PodcastzError, look
 from .project import load_json, now
 
 SCHEMA = 1
@@ -48,8 +48,11 @@ def pack(p, out=None, episodes=None):
         files.append((eid + '.mp3', mp3))
     if not listed:
         raise PodcastzError('No episode has audio yet; generate it first')
-    about = {'schema': SCHEMA, 'id': p.slug, 'title': p.cfg.get('title') or p.slug, 'language': p.lang, 'created': now(),
-             'episodes': listed}
+    seen = look.of(p)
+    cover, image = look.picture(p, seen)
+    files.append((cover, image))
+    about = {'schema': SCHEMA, 'id': p.slug, 'title': p.cfg.get('title') or p.slug, 'description': seen['description'],
+             'icon': seen['icon'], 'cover': cover, 'language': p.lang, 'created': now(), 'episodes': listed}
     os.makedirs(os.path.dirname(out), exist_ok=True)
     part = out + '.part'
     try:
@@ -57,6 +60,8 @@ def pack(p, out=None, episodes=None):
             for name, content in [('podcast.json', about), *files]:
                 if isinstance(content, dict):
                     z.writestr(name, json.dumps(content, ensure_ascii=False, indent=1))
+                elif isinstance(content, bytes):
+                    z.writestr(name, content, zipfile.ZIP_STORED)
                 else:
                     z.write(content, name, zipfile.ZIP_STORED)  # audio is compressed already
         os.replace(part, out)

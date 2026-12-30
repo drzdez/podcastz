@@ -20,6 +20,8 @@
   import Storage from '$lib/Storage.svelte';
   import Keeping from '$lib/Keeping.svelte';
   import Phone from '$lib/Phone.svelte';
+  import Cover from '$lib/Cover.svelte';
+  import Look from '$lib/Look.svelte';
   import VoiceSetup, { type Sample } from '$lib/VoiceSetup.svelte';
   import { shouldCheck, shouldOffer } from '$lib/update';
   import { RELEASES, releasesSince, itemHtml, type Release } from '$lib/releaseNotes';
@@ -50,6 +52,8 @@
   let workspace = $state('');
   // where new podcasts of the user go unless they pick another folder; until it is set, a folder is suggested
   let defaultPlace = $state('');
+  /** What stands beside the names in the list of podcasts. */
+  let listShow = $state<'picture' | 'icon' | 'none'>('picture');
   let suggestedPlace = $state('');
   // the introduction about where podcasts are kept is offered once, until it is finished or put off
   let keepingAsked = $state(true);
@@ -601,6 +605,7 @@
       recent = (await getSetting<RecentEntry[]>('recent')) ?? [];
       client = (await getSetting('client')) ?? 'claude';
       defaultPlace = (await getSetting<string>('defaultPlace')) ?? '';
+      listShow = (await getSetting<'picture' | 'icon' | 'none'>('listShow')) ?? 'picture';
       keepingAsked = (await getSetting<boolean>('keepingAsked')) ?? false;
       suggestedPlace = await join(await homeDir(), 'Podcasts');
       const ws = (await getSetting<string>('workspace')) || defaultPlace;
@@ -628,6 +633,15 @@
       .then((r) => (recent = r));
   });
 </script>
+
+{#snippet named(p: (typeof allProjects)[number] | ProjectSummary)}
+  <div class="named">
+    {#if listShow !== 'none'}<Cover dir={p.dir} look={p.look} show={listShow} size={listShow === 'picture' ? 64 : 44} />{/if}
+    <div><strong>{p.title ?? p.slug}</strong>{#if 'external' in p && p.external} <span class="badge other">{p.repo?.name ?? 'other project'}</span>{/if}
+      {#if p.look.description}<br /><small>{p.look.description}</small>{/if}
+      <br /><small>{'external' in p && p.external ? p.repo?.about || p.dir : `${p.slug} · ${p.language ?? 'language not set'}`}</small></div>
+  </div>
+{/snippet}
 
 <main style="--top: {topHeight}px">
   <div class="topbar" bind:offsetHeight={topHeight}>
@@ -753,11 +767,12 @@
             <button class="link" onclick={() => setDefaultPlace(status!.workspace)}>Make this the default</button>
           {:else}<button class="link" onclick={() => (tab = 'settings')}>Change in Settings…</button>{/if}</p>
         <table>
-          <thead><tr><th>Podcast</th><th>Stage</th><th>Episodes</th><th>Sources</th><th></th></tr></thead>
+          <thead><tr><th>Podcast <span class="shows">{#each [['picture', 'Pictures'], ['icon', 'Icons'], ['none', 'Names only']] as const as [k, label]}<button
+            class:active={listShow === k} aria-pressed={listShow === k} onclick={() => { listShow = k; setSetting('listShow', k); }}>{label}</button>{/each}</span></th><th>Stage</th><th>Episodes</th><th>Sources</th><th></th></tr></thead>
           <tbody>
             {#each status.projects as p (p.slug)}
               <tr title={tip(p.title ?? p.slug, p.dir, p.repo, `${p.state.stage ?? 'interview'}: ${p.state.message ?? ''}`)}>
-                <td><strong>{p.title ?? p.slug}</strong><br /><small>{p.slug} · {p.language ?? 'language not set'}</small></td>
+                <td>{@render named(p)}</td>
                 <td>
                   <div class="stages">
                     {#each STAGES as st}<span class:done={STAGES.indexOf(st) <= STAGES.indexOf(p.state.stage ?? 'interview')}>{st}</span>{/each}
@@ -788,8 +803,7 @@
           <tbody>
             {#each externals as p (p.dir)}
               <tr title={tip(p.title ?? p.slug, p.dir, p.repo, 'Podcast of another project')}>
-                <td><strong>{p.title ?? p.slug}</strong> <span class="badge other">{p.repo?.name ?? 'other project'}</span>
-                  <br /><small>{p.repo?.about || p.dir}</small></td>
+                <td>{@render named(p)}</td>
                 <td>{p.state.stage ?? 'interview'}</td>
                 <td>{p.episodes} episodes</td>
                 <td class="actions">
@@ -809,6 +823,7 @@
       <h2>{project.title ?? project.slug}</h2>
       <p><small>{project.state.stage}: {project.state.message ?? ''}</small>
         <button onclick={() => openPath(projectDir)}>Open folder</button></p>
+      <Look dir={projectDir} look={project.look} disabled={jobId !== null} onChanged={async () => { await Promise.all([refresh(), loadExternals()]); reloadKey++; }} />
       <Storage bind:this={storagePanel} project={projectDir} cwd={projCwd} title={project.title ?? project.slug} external={project.external}
         owner={project.repo?.name} {reloadKey} busy={jobId !== null} step={jobStep}
         onJob={(args) => runJob(args)} onCancel={() => jobId !== null && cancelJob(jobId)} onSettings={() => { tab = 'settings'; loadKeys(); }} />
@@ -1059,6 +1074,11 @@
   .chip.current { border-color: #1e4fa8; background: #eef3fc; }
   .chip button { border: none; background: none; padding: 3px 4px 3px 10px; font-size: 13px; border-radius: 16px; }
   .chip button.x { padding: 3px 8px 3px 2px; color: #8a90a0; }
+  .named { display: flex; gap: 12px; align-items: center; }
+  .named strong { font-size: 17px; }
+  .shows { margin-left: 10px; font-weight: normal; }
+  .shows button { font-size: 12px; padding: 2px 8px; }
+  .shows button.active { border-color: #1e4fa8; background: #eef3fc; }
   .badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #d7efe0; color: #0a7a3d; margin-left: 4px; }
   .badge.other { background: #fdecc8; color: #8a5a00; }
   .recentmenu { position: relative; display: inline-block; }

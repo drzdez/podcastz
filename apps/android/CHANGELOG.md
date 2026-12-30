@@ -1,5 +1,14 @@
 # podcastz for Android – release notes
 
+## 0.2.0 – 2026-12-30
+
+- **The first screen lists the podcasts**, each on its own card with a larger name, a short description and a picture or an icon. A tap opens the podcast with the names of its episodes and goes on playing where you stopped in it; a thin line shows how far you listened to each episode.
+- **The playing episode is clearly marked and stays on the screen**; after you scroll away, the list returns to it.
+- The button **All podcasts** (or Back) leads to the first screen and stops playing. With the screen off or in another app it goes on.
+- **A tap on an episode plays it, the text stays closed.** A double tap or the button **Text** opens it. If you prefer the text at once, turn on *Open the text when an episode starts* in Settings.
+- Pictures, icons and descriptions come with the podcast from podcastz 0.1.26 or newer. *Appearance* in a podcast changes its icon and picture on this phone only.
+- Settings: picture, icon or nothing beside the names; descriptions on or off.
+
 ## 0.1.0 – 2026-12-30
 
 - Listen to podcasts made in podcastz: in the desktop app use **Export for phone** (tab *Audio*), then add the ZIP here from the phone, Downloads or a cloud drive. A newer ZIP of the same podcast updates it and keeps the places where you stopped. Single audio files can be added too.

@@ -9,7 +9,7 @@ import os
 import shutil
 import zipfile
 
-from . import PodcastzError, package, recordings
+from . import PodcastzError, look, package, recordings
 from .project import load_json, save_json
 from .storage import synced_service
 from .workspace import find
@@ -20,9 +20,10 @@ def config_file():
 
 
 def config():
-    """{'path': folder or None, 'podcasts': {podcast folder: switched on}, 'files': {file name: podcast folder}}"""
+    """{'path': folder or None, 'podcasts': {podcast folder: switched on}, 'files': {file name: podcast folder},
+    'looks': {file name: fingerprint of the look saved in it}}"""
     f = config_file()
-    return {'path': None, 'podcasts': {}, 'files': {}, **(load_json(f) if os.path.exists(f) else {})}
+    return {'path': None, 'podcasts': {}, 'files': {}, 'looks': {}, **(load_json(f) if os.path.exists(f) else {})}
 
 
 def _save(cfg):
@@ -82,7 +83,7 @@ def status(p):
     if file and os.path.isfile(file) and cfg['files'].get(_name(p), _key(p.dir)) == _key(p.dir):
         # the package is made after the audio, so anything newer than it is not inside
         newest = max((os.path.getmtime(f) for mp3 in audio for f in (mp3, mp3[:-4] + '.json') if os.path.isfile(f)), default=0)
-        saved = 'current' if os.path.getmtime(file) >= newest else 'older'
+        saved = 'current' if os.path.getmtime(file) >= newest and cfg['looks'].get(_name(p)) == look.fingerprint(p) else 'older'
     return {'dir': p.dir, 'slug': p.slug, 'title': p.cfg.get('title') or p.slug, 'own': recordings.own(p), 'on': is_on(p, cfg),
             'episodes': len(audio), 'saved': saved}
 
@@ -140,5 +141,6 @@ def save(p):
     finally:
         os.remove(made['file'])
     cfg['files'][name] = key
+    cfg['looks'][name] = look.fingerprint(p)
     _save(cfg)
     return {**made, 'file': target, 'changed': not same}

@@ -6,8 +6,6 @@
     <string name="imported">Přidáno: %1$s</string>
     <string name="empty_title">Zatím žádné podcasty</string>
     <string name="empty_text">V podcastz v počítači otevři podcast, záložku Audio, a použij Export for phone. Soubor zkopíruj do telefonu nebo na cloudový disk a přidej ho sem. Jde přidat i jednotlivé nahrávky.</string>
-    <string name="row">%1$d · %2$d min</string>
-    <string name="row_started">%1$d · %2$d min · poslechnuto do %3$s</string>
     <string name="optional">nepovinné</string>
     <string name="continue_listening">Pokračovat: %1$s</string>
     <string name="back">Zpět</string>
@@ -39,4 +37,29 @@
     <string name="mobile_data">I přes mobilní data</string>
     <string name="check_now">Zkontrolovat hned</string>
     <string name="checked">Naposledy zkontrolováno: %1$s</string>
+    <string name="view_title">Seznam podcastů</string>
+    <string name="view_show">Vedle názvu</string>
+    <string name="view_picture">Obrázek</string>
+    <string name="view_icon">Ikona</string>
+    <string name="view_none">Nic</string>
+    <string name="view_descriptions">Zobrazovat popisy</string>
+    <string name="view_open_text">Při spuštění dílu otevřít text</string>
+    <string name="view_open_text_hint">Vypnuto: klepnutí jen přehrává. Text otevře dvojklepnutí nebo tlačítko Text.</string>
+    <string name="to_podcasts">‹ Všechny podcasty</string>
+    <string name="now_playing">právě hraje</string>
+    <string name="text">Text</string>
+    <string name="play_episode">Přehrát</string>
+    <string name="open_text">Přehrát a otevřít text</string>
+    <string name="look">Vzhled</string>
+    <string name="look_icon">Ikona (emoji)</string>
+    <string name="look_picture">Vybrat obrázek…</string>
+    <string name="look_reset">Původní vzhled</string>
+    <string name="error_picture">Tento obrázek nejde použít.</string>
+    <string name="podcast_info">%1$s · %2$d min</string>
+    <plurals name="episodes">
+        <item quantity="one">%1$d díl</item>
+        <item quantity="few">%1$d díly</item>
+        <item quantity="many">%1$d dílu</item>
+        <item quantity="other">%1$d dílů</item>
+    </plurals>
 </resources>
