@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="podcastz_player_row">Díl %1$d z %2$d · %3$d min</string>
+    <string name="podcastz_player_back">Zpět o 15 sekund</string>
+    <string name="podcastz_player_forward">Vpřed o 30 sekund</string>
+</resources>

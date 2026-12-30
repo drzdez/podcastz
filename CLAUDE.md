@@ -9,6 +9,8 @@ If a `CLAUDE.local.md` exists next to this file, read it too: it holds the maint
 - `core/` – Python package and CLI `podcastz` (stdlib only at runtime). Modules: `project.py` (project folder, state, segment plan, script parsing), `check.py` (validation gate), `pricing.py` (+ `data/languages.json`, `data/pricing.json`), `tts.py` (OpenAI, ElevenLabs), `audio.py` (ffmpeg normalisation, mixing, timing manifest), `cli.py`, project template in `templates/project/`.
 - `plugin/` – Claude Code plugin (skills `setup`, `prepare`, `research`, `script`, `review`, `audio`; hooks reporting the session to the app); marketplace in `.claude-plugin/marketplace.json`.
 - `app/` – desktop app, Tauri 2 (Rust) + Svelte 5; runs the CLI per task with `--json`. `cd app; npm run check`, `cd app/src-tauri; cargo clippy --all-targets -- -D warnings; cargo test`.
+- `apps/android/` – Android player (Kotlin): modules `player-core` (rules, no Android types), `player-service` (Media3 playback), `player-ui` (Compose components), shared with other apps, and the standalone `app`. `cd apps/android; ./gradlew test lintRelease :app:assembleDebug` (JDK 21, Android SDK). Own `CHANGELOG.md`, versions in `gradle.properties`, release tag `android-vX.Y.Z` (`android-release.yml`).
+- `schemas/` – JSON schemas of the episode manifest and the podcast package (`podcastz pack`) read by players.
 - `CHANGELOG.md` – release notes, shown by the app and used as the GitHub Release body; every version needs an entry (a Rust test checks it, and that `tauri.conf.json`, `Cargo.toml` and `package.json` carry the same version).
 - `docs/design.md` – architecture, including the planned desktop app (Tauri 2 + Python sidecar) and packaging.
 

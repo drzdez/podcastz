@@ -1,0 +1,2 @@
+<!-- positions and settings; the recordings can be added again -->
+<full-backup-content><include domain="sharedpref" path="." /></full-backup-content>

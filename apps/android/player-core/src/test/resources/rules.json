@@ -1,0 +1,13 @@
+{
+  "about": "Rules every podcastz player follows, checked by each implementation. Episodes: id, podcast, optional.",
+  "episodes": [["a1", "a", false], ["a2", "a", false], ["a3", "a", true], ["a4", "a", false], ["b1", "b", false], ["b2", "b", true]],
+  "autoplay": [["a1", true, "a2"], ["a2", true, "a3"], ["a2", false, "a4"], ["a4", true, null], ["b1", true, "b2"], ["b1", false, null], ["x", true, null]],
+  "skip": [
+    {"name": "next starts at the beginning and stays in the podcast", "at": ["a1", 70000], "steps": [["next", "a2", 0], ["next", "a3", 0], ["next", "a4", 0], ["next", null, 0]]},
+    {"name": "previous right after next returns to the place that was left", "at": ["a1", 70000], "steps": [["next", "a2", 0], ["next", "a3", 0], ["previous", "a2", 0], ["previous", "a1", 70000]]},
+    {"name": "previous goes to the beginning first, then to the previous episode", "at": ["a2", 70000], "steps": [["previous", "a2", 0], ["previous", "a1", 0], ["previous", "a1", 0]]},
+    {"name": "at the start of a podcast previous stays there", "at": ["b1", 5000], "steps": [["previous", "b1", 0]]},
+    {"name": "after listening on, the place that was left is forgotten", "at": ["a1", 70000], "steps": [["next", "a2", 0], ["listen", "a2", 5001], ["previous", "a2", 0], ["previous", "a1", 0]]}
+  ],
+  "after_end": [["next", "NEXT"], ["stop", "STOP"], ["repeat", "REPEAT"], ["x", "NEXT"], [null, "NEXT"]]
+}

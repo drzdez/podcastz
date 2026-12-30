@@ -1,6 +1,23 @@
 # Spec: podcastz player for Android (iOS later)
 
-Status: proposal (2026-12-01). Technology per the devstack standard (ADR 0005 shared Rust core, ADR 0008 audio playback), reference project for the Android build setup: another personal app with `apps/android` + a Rust core. Decisions by the maintainer: lives in this repository, import by file picker plus an optional "newest audio in Downloads", distributed as an APK from GitHub Releases first.
+Status: version 0.1 is in `apps/android` (2026-12-30); the rest of this page is the plan for later versions. Where they differ, this section holds.
+
+**In 0.1:** adding a ZIP (`schemas/podcast-package.schema.json`, made by `podcastz pack`) or audio files with the system picker, "open with" and "share"; text with chapters and replicas; background playback with lock screen, headphones and Android Auto; speed; after the episode ends. **Not yet:** bookmarks, choice of storage, *Newest in Downloads*, iOS.
+
+**Shared OneDrive folder:** `OneDriveFolder.kt` lists a folder of a personal OneDrive shared with "Anyone with the link" the way the OneDrive web page does for a visitor. It is not a documented API. `FolderWorker` checks it every 15 minutes (the shortest interval Android allows; Doze delays it). Whole packages are downloaded when their `cTag` changes; nothing on the phone is deleted because it disappeared from the folder.
+
+**Modules** (Kotlin; a shared Rust core is decided again when iOS starts):
+
+| Module | Content |
+|---|---|
+| `player-core` | episodes, order, skip and after-end rules, search, manifest and package; no Android types; rules checked by `src/test/resources/rules.json` |
+| `player-service` | `PodcastPlaybackService` (Media3) |
+| `player-ui` | Compose components: controls, transcript, choices |
+| `app` | the standalone player |
+
+**Using the player in another app:** the `Application` implements `PlayerHost` and hands over an `EpisodeSource` (episodes and folders), a `PlayerStore` (positions and settings) and a `PlayerConfig`. The app declares an empty subclass of `PodcastPlaybackService` in its manifest, as `apps/android/app/src/main/AndroidManifest.xml` shows. Its screens talk to the service through a Media3 `MediaController`; a media item with only the episode id starts the episode where the listener stopped.
+
+Original proposal (2026-12-01). Technology per the devstack standard (ADR 0005 shared Rust core, ADR 0008 audio playback), reference project for the Android build setup: another personal app with `apps/android` + a Rust core. Decisions by the maintainer: lives in this repository, import by file picker plus an optional "newest audio in Downloads", distributed as an APK from GitHub Releases first.
 
 ## What it does
 
@@ -9,7 +26,7 @@ Status: proposal (2026-12-01). Technology per the devstack standard (ADR 0005 sh
 - **Bookmarks as tabs**: a row of tabs at the top, each one an exact place. A bookmark points to the start of a chapter, the start of a replica, or any moment in the episode; it has a name (default: chapter or replica text) and opens the tree scrolled to that place.
 - **Library storage you choose**: internal storage or the SD card, with the free space of each shown before importing and in Settings.
 - **Import** from anywhere the system file picker reaches (internal storage, SD card, USB disk, Google Drive, Downloads): a ZIP, several audio files or a folder. A **Newest in Downloads** button lists the newest ZIP and the last N audio files there (asks once for the audio-files permission).
-- **After the episode ends** (setting `podcast_after_end`, the same name and values in every podcastz player and in apps that embed it): `next` (default) plays the following episode in the podcast's order, from its saved position; `stop` stops; `repeat` plays the episode again. The order is the podcast's display order, which may differ from the episode number `NN` (`NN` stays the episode id and the cache key). The playback service applies the setting, so it works with the screen off.
+- **After the episode ends** (setting `podcast_after_end`, the same name and values in every podcastz player and in apps that embed it): `next` (default) plays the following episode in the podcast's order, always from its beginning, even if it was partly played before; `stop` stops; `repeat` plays the episode again. The order is the podcast's display order, which may differ from the episode number `NN` (`NN` stays the episode id and the cache key). The playback service applies the setting, so it works with the screen off. Starting the podcast (play, the car, choosing an episode in the list) continues where the listener stopped, also in the middle of an episode.
 - Later: playing from a server (streaming or download), iOS, Android Auto.
 
 ## What it plays (the package)
@@ -52,7 +69,7 @@ Versions as the reference project: AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Med
    - top: bookmark tabs (scrollable), *+* adds a bookmark here (choose: start of chapter, start of replica, exact time);
    - middle: the tree, chapters collapsible, replicas with speaker; current replica highlighted and followed (toggle);
    - bottom: player bar: play/pause, −15/+30 s, previous/next chapter, seek bar with chapter marks, speed 0.8–2×, sleep timer;
-   - episode position "Episode X of Y" (place in the podcast's display order, not the number `NN`) and below the controls two buttons *Previous episode* and *Next episode*, each with the target episode's title (two lines, shortened); on the first or last episode only one button is shown. Jumping saves the position of the episode being left, starts the target from its saved position and switches the title, description and length on the screen.
+   - episode position "Episode X of Y" (place in the podcast's display order, not the number `NN`) and below the controls two buttons *Previous episode* and *Next episode*, each with the target episode's title (two lines, shortened); on the first or last episode only one button is shown. Jumping saves the position of the episode being left, starts the target from its beginning (as after the end of an episode) and switches the title, description and length on the screen. *Previous episode* first returns to the beginning of the playing episode; when the listener is already there (within 5 seconds), it goes to the beginning of the previous one. Pressed right after *Next episode*, it returns to the place that was left.
 4. **Bookmarks** (all bookmarks across podcasts, rename, delete, sort).
 5. **Settings**: library volume and free space, after the episode ends (next / stop / repeat), follow text, skip lengths, update check (on/off, check now), about and release notes.
 

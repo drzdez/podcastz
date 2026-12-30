@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="podcastz_play">Play</string>
+    <string name="podcastz_pause">Pause</string>
+    <string name="podcastz_previous">Previous episode</string>
+    <string name="podcastz_next">Next episode</string>
+    <string name="podcastz_back">−15 s</string>
+    <string name="podcastz_forward">+30 s</string>
+    <string name="podcastz_back_long">Back 15 seconds</string>
+    <string name="podcastz_forward_long">Forward 30 seconds</string>
+    <string name="podcastz_speed">Speed</string>
+    <string name="podcastz_after_end">After the episode ends</string>
+    <string name="podcastz_after_next">Next episode</string>
+    <string name="podcastz_after_stop">Stop</string>
+    <string name="podcastz_after_repeat">Repeat</string>
+    <string name="podcastz_no_text">This episode has no text.</string>
+</resources>

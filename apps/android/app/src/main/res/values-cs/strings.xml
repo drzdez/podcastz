@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">podcastz</string>
+    <string name="import_button">Přidat podcast</string>
+    <string name="importing">Přidávám…</string>
+    <string name="imported">Přidáno: %1$s</string>
+    <string name="empty_title">Zatím žádné podcasty</string>
+    <string name="empty_text">V podcastz v počítači otevři podcast, záložku Audio, a použij Export for phone. Soubor zkopíruj do telefonu nebo na cloudový disk a přidej ho sem. Jde přidat i jednotlivé nahrávky.</string>
+    <string name="row">%1$d · %2$d min</string>
+    <string name="row_started">%1$d · %2$d min · poslechnuto do %3$s</string>
+    <string name="optional">nepovinné</string>
+    <string name="continue_listening">Pokračovat: %1$s</string>
+    <string name="back">Zpět</string>
+    <string name="settings">Nastavení přehrávání</string>
+    <string name="done">Hotovo</string>
+    <string name="delete">Smazat</string>
+    <string name="cancel">Zrušit</string>
+    <string name="delete_question">Smazat „%1$s“ z telefonu? Odstraní se nahrávky i místa, kde se poslech zastavil.</string>
+    <string name="other_recordings">Další nahrávky</string>
+    <string name="error_package">Tento soubor není podcast z podcastz: %1$s</string>
+    <string name="error_damaged">Soubor je poškozený nebo neúplný: %1$s</string>
+    <string name="error_read">Soubor nejde přečíst: %1$s</string>
+    <string name="error_space">V telefonu není dost volného místa.</string>
+    <string name="error_play">Tento díl nejde přehrát: %1$s</string>
+    <string name="options">Možnosti</string>
+    <string name="nothing_new">Ve složce není nic nového.</string>
+    <string name="link_label">Odkaz na složku</string>
+    <string name="link_bad">Tohle není odkaz na složku v osobním OneDrive.</string>
+    <string name="save_link">Uložit odkaz</string>
+    <string name="error_network">OneDrive není dostupný. Zkontroluj připojení k internetu.</string>
+    <string name="error_link">OneDrive složku neotevřel. Zkontroluj, že je pořád sdílená pro „kdokoli s odkazem“.</string>
+    <string name="app_settings">Nastavení</string>
+    <string name="folder_title">Složka na OneDrive</string>
+    <string name="folder_text">Nasdílej složku na OneDrive pro „kdokoli s odkazem“ a vlož sem odkaz. Podcasty z ní se stáhnou a novější verze nahradí starší.</string>
+    <string name="check_every">Kontrolovat novinky</string>
+    <string name="minutes">každých %1$d min</string>
+    <string name="hours">každých %1$d h</string>
+    <string name="check_by_hand">jen ručně</string>
+    <string name="mobile_data">I přes mobilní data</string>
+    <string name="check_now">Zkontrolovat hned</string>
+    <string name="checked">Naposledy zkontrolováno: %1$s</string>
+</resources>

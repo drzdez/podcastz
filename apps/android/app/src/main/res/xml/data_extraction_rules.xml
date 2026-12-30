@@ -1,0 +1,5 @@
+<!-- positions and settings; the recordings can be added again -->
+<data-extraction-rules>
+    <cloud-backup><include domain="sharedpref" path="." /></cloud-backup>
+    <device-transfer><include domain="sharedpref" path="." /></device-transfer>
+</data-extraction-rules>

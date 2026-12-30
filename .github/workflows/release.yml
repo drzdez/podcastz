@@ -107,13 +107,13 @@ jobs:
           done
           echo "latest.json does not announce $v (got: $got)"; exit 1
       - name: Keep only the last two releases
-        # the tags stay, so every version can still be built from source; a failure here does not fail the release
+        # only of the desktop app (v*), not those of the Android player; the tags stay, so every version can still be built from source; a failure here does not fail the release
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 --json tagName,publishedAt \
-            --jq 'sort_by(.publishedAt) | reverse | .[2:][].tagName' | while read -r tag; do
+            --jq '[.[] | select(.tagName | test("^v[0-9]"))] | sort_by(.publishedAt) | reverse | .[2:][].tagName' | while read -r tag; do
             [ "$tag" = "$GITHUB_REF_NAME" ] && continue
             echo "deleting release $tag"
             gh release delete "$tag" --yes -R "$GITHUB_REPOSITORY" < /dev/null

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="podcastz_player_row">Episode %1$d of %2$d · %3$d min</string>
+    <string name="podcastz_player_back">Back 15 seconds</string>
+    <string name="podcastz_player_forward">Forward 30 seconds</string>
+</resources>

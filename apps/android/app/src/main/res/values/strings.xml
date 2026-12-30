@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">podcastz</string>
+    <string name="import_button">Add podcast</string>
+    <string name="importing">Adding…</string>
+    <string name="imported">Added: %1$s</string>
+    <string name="empty_title">No podcasts yet</string>
+    <string name="empty_text">In podcastz on your computer open a podcast, tab Audio, and use Export for phone. Copy the file to the phone or a cloud drive and add it here. Single audio files work too.</string>
+    <string name="row">%1$d · %2$d min</string>
+    <string name="row_started">%1$d · %2$d min · at %3$s</string>
+    <string name="optional">optional</string>
+    <string name="continue_listening">Continue: %1$s</string>
+    <string name="back">Back</string>
+    <string name="settings">Playback settings</string>
+    <string name="done">Done</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete_question">Delete “%1$s” from the phone? Its recordings and the places where you stopped are removed.</string>
+    <string name="other_recordings">Other recordings</string>
+    <string name="error_package">This file is not a podcast from podcastz: %1$s</string>
+    <string name="error_damaged">The file is damaged or incomplete: %1$s</string>
+    <string name="error_read">The file cannot be read: %1$s</string>
+    <string name="error_space">Not enough free space in the phone.</string>
+    <string name="error_play">This episode cannot be played: %1$s</string>
+    <string name="options">Options</string>
+    <string name="nothing_new">Nothing new in the folder.</string>
+    <string name="link_label">Link to the folder</string>
+    <string name="link_bad">This is not a link to a personal OneDrive folder.</string>
+    <string name="save_link">Save link</string>
+    <string name="error_network">OneDrive cannot be reached. Check the internet connection.</string>
+    <string name="error_link">OneDrive did not open the folder. Check that it is still shared with “Anyone with the link”.</string>
+    <string name="app_settings">Settings</string>
+    <string name="folder_title">OneDrive folder</string>
+    <string name="folder_text">Share a OneDrive folder with “Anyone with the link” and paste the link here. The podcasts in it are downloaded, and newer versions replace the older ones.</string>
+    <string name="check_every">Check for news</string>
+    <string name="minutes">every %1$d min</string>
+    <string name="hours">every %1$d h</string>
+    <string name="check_by_hand">only by hand</string>
+    <string name="mobile_data">Also over mobile data</string>
+    <string name="check_now">Check now</string>
+    <string name="checked">Last checked: %1$s</string>
+</resources>

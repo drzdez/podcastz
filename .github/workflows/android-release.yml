@@ -1,0 +1,71 @@
+# The Android player: tag android-vX.Y.Z -> signed APK for the testers in Firebase App Distribution and in a GitHub Release.
+# Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, FIREBASE_APP_ID, FIREBASE_SERVICE_ACCOUNT_JSON.
+name: Android release
+
+on:
+  push:
+    tags: ["android-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version of the app and has release notes
+        run: |
+          v="${GITHUB_REF_NAME#android-v}"
+          grep -qx "app.version=$v" gradle.properties || { echo "gradle.properties has another app.version"; exit 1; }
+          awk -v v="$v" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no notes for $v"; exit 1; }
+      - name: The secrets are set
+        env:
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          [ -n "$FIREBASE_APP_ID" ] && [ -n "$FIREBASE_SA" ] || { echo "FIREBASE_APP_ID or FIREBASE_SERVICE_ACCOUNT_JSON is not set"; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "the secret ANDROID_KEYSTORE_BASE64 is not set"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Test and build
+        env:
+          PODCASTZ_ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+          PODCASTZ_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: ./gradlew test lintRelease :app:assembleRelease --no-configuration-cache
+      - name: The APK is signed
+        run: |
+          apk="$RUNNER_TEMP/podcastz-${GITHUB_REF_NAME#android-v}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk"
+      - name: Send to the testers
+        env:
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase.json
+        run: |
+          printf '%s' "$FIREBASE_SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx --yes firebase-tools@16.0.1 appdistribution:distribute "$RUNNER_TEMP"/podcastz-*.apk \
+            --app "$FIREBASE_APP_ID" --groups testers --release-notes-file "$RUNNER_TEMP/notes.md"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # not "latest": the updater of the desktop app reads latest.json from the latest release
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/podcastz-*.apk --title "podcastz for Android ${GITHUB_REF_NAME#android-v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest=false -R "$GITHUB_REPOSITORY"
+      - name: Remove the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/firebase.json"

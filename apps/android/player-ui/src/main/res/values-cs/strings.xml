@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="podcastz_play">Přehrát</string>
+    <string name="podcastz_pause">Pozastavit</string>
+    <string name="podcastz_previous">Předchozí díl</string>
+    <string name="podcastz_next">Další díl</string>
+    <string name="podcastz_back">−15 s</string>
+    <string name="podcastz_forward">+30 s</string>
+    <string name="podcastz_back_long">Zpět o 15 sekund</string>
+    <string name="podcastz_forward_long">Vpřed o 30 sekund</string>
+    <string name="podcastz_speed">Rychlost</string>
+    <string name="podcastz_after_end">Po skončení dílu</string>
+    <string name="podcastz_after_next">Další díl</string>
+    <string name="podcastz_after_stop">Zastavit</string>
+    <string name="podcastz_after_repeat">Opakovat</string>
+    <string name="podcastz_no_text">Tento díl nemá text.</string>
+</resources>
