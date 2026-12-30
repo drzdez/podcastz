@@ -22,7 +22,10 @@ class FakeVault(KeyringBackend):
 
 
 @pytest.fixture(autouse=True)
-def fake_vault(monkeypatch):
+def fake_vault(monkeypatch, tmp_path):
+    monkeypatch.setenv('PODCASTZ_CONFIG_DIR', str(tmp_path / 'podcastz-config'))
+    for name in ('PODCASTZ_S3_KEY_ID', 'PODCASTZ_S3_SECRET_KEY'):
+        monkeypatch.delenv(name, raising=False)
     previous = keyring.get_keyring()
     vault = FakeVault()
     keyring.set_keyring(vault)

@@ -5,6 +5,7 @@ Projects
   podcastz state <project> [stage] [-m message]
   podcastz check <project>                 validate scripts before audio (exit 1 on errors)
   podcastz source list|add|set|read <project> ...   curated sources (sources/index.json)
+  podcastz storage status|push|version <project> [--name v2] [-m message]   where it is kept; save to git, tag a version
 Audio
   podcastz languages | quote --language cs --hours 1
   podcastz estimate <project> [-e 01 02]   characters, minutes, cost (total / still to generate)
@@ -15,9 +16,12 @@ Audio
   podcastz verify <project> [-e 01] [--all] [--yes]   find lines where the voice left out words (local, free)
   podcastz redo <project> -e 01 --line 5 | --faulty [--yes]   generate single lines again (paid)
   podcastz mix <project> [-e 01] [--out DIR] | publish <project> | prune <project> [--yes]
+  podcastz recordings status|backup|restore <project>   second copy of the recordings (folder or S3 storage)
+  podcastz recordings config [--folder DIR | --s3 --bucket B ... | --together | --none] | set-keys | delete-keys | test
   podcastz key status | set <provider> | delete <provider> | test <provider>
 Workspace, app and AI session
   podcastz workspace init <dir> [--marketplace drzdez/podcastz|<path>] | workspace status
+  podcastz workspace git <dir> [--remote URL] | workspace place <dir>   repository for texts and sources; where a folder is kept
   podcastz request list | add --text T [--project P] | done <id> [-m result]
   podcastz app status | notify <message> [--project P]
   podcastz hook <session-start|prompt|stop|session-end>   (called by the plugin hooks, JSON on stdin)
@@ -33,7 +37,7 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, secrets_store, sources, verify, voices
+from . import PodcastzError, __version__, recordings, secrets_store, sources, storage, verify, voices
 from . import workspace as wsmod
 from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
@@ -498,6 +502,7 @@ def cmd_build(a):
     emit('audio', p, f'build finished: {len(plans) - failed} episodes, ~${spent:.2f}')
     say(f'Characters sent: {sent:,} (~ ${spent:.2f})',
         {'event': 'done', 'chars_sent': sent, 'usd': spent, 'failed': failed})
+    copy_recordings(p)
     return 1 if failed else 0
 
 
@@ -651,6 +656,7 @@ def cmd_redo(a):
     emit('audio', p, f'{lines} lines generated again, ~${spent:.2f}')
     say(f'Characters sent: {sent:,} (~ ${spent:.3f})',
         {'event': 'done', 'chars_sent': sent, 'usd': round(spent, 3), 'failed': failed})
+    copy_recordings(p)
     return 1 if failed else 0
 
 
@@ -660,6 +666,72 @@ def cmd_mix(a):
         res = mix_episode(p, md, a.out)
         say(f'OK   {md[:-3]} -> {res}' if res else f'SKIP {md[:-3]}: segments missing (run build)',
             {'event': 'episode', 'episode': md[:-3], 'file': res})
+    if not a.out:
+        copy_recordings(p)
+
+
+# ---------- second copy of the recordings ----------
+
+def _copy_progress(what):
+    def progress(n, total):
+        if JSON:
+            out({'event': 'copying', 'what': what, 'file': n, 'files': total})
+        else:
+            print(f'\r  {what} {n}/{total}', end='' if n < total else '\n', flush=True)
+    return progress
+
+
+def _say_copied(r, event, text):
+    say(text + (f'; {len(r["conflicts"])} files are different there and were left alone' if r['conflicts'] else ''), {'event': event, **r})
+
+
+def copy_recordings(p):
+    """After generating: the copy of the user's own podcasts is updated by itself. Never spoils the finished work."""
+    try:
+        if recordings.own(p) and recordings.config()['kind'] in ('folder', 's3'):
+            r = recordings.backup(p, on_progress=_copy_progress('copying'))
+            if r['copied'] or r['conflicts']:
+                _say_copied(r, 'backup', f'{r["copied"]} recordings copied to {r["place"]}')
+    except (PodcastzError, OSError, ValueError) as e:
+        text = f'The recordings are finished, but not copied: {e}'
+        say(text, {'event': 'log', 'message': text})
+
+
+def cmd_recordings(a):
+    if a.action == 'config':
+        kinds = [k for k, on in (('folder', a.folder is not None), ('s3', a.s3), ('together', a.together), (None, a.none)) if on]
+        if len(kinds) > 1:
+            raise PodcastzError('Choose one of --folder, --s3, --together, --none')
+        if kinds:
+            recordings.set_config(kinds[0], a.folder, a.endpoint, a.region, a.bucket, a.prefix, a.link)
+        d = recordings.described()
+        return say({'folder': f'Copied to {d.get("path")}', 's3': f'Copied to {d["label"]}, keys: {d["keys"] or "missing"}',
+                    'together': 'Kept with the podcasts, in a backed-up folder'}.get(d['kind'], 'Not copied anywhere'), d)
+    if a.action == 'set-keys':
+        # like API keys: read from stdin (two lines), never from the command line
+        if sys.stdin.isatty():
+            pair = input('Access key ID: '), getpass.getpass('Secret key: ')
+        else:
+            pair = sys.stdin.readline(), sys.stdin.readline()
+        secrets_store.set_s3_keys(*pair)
+        return say('Stored in the OS credential store', {'keys': 'store'})
+    if a.action == 'delete-keys':
+        return say('Deleted' if secrets_store.delete_s3_keys() else 'Nothing stored', {'keys': secrets_store.s3_source()})
+    if a.action == 'test':
+        recordings.test()
+        return say('The place works: a file was written and read back', {'ok': True})
+    if not a.project:
+        raise PodcastzError(f'recordings {a.action} needs a project')
+    p = Project(a.project)
+    if a.action == 'status':
+        st = recordings.status(p)
+        say(f'{st["files"]} recordings ({st["bytes"] / 1e6:.0f} MB), {st["pending"]} not copied, {len(st["missing"])} episodes not on this computer', st)
+    elif a.action == 'backup':
+        r = recordings.backup(p, prefer_local=a.prefer == 'local', on_progress=_copy_progress('copying'))
+        _say_copied(r, 'backup', f'{r["copied"]} recordings copied to {r["place"]}')
+    else:
+        r = recordings.restore(p, prefer_backup=a.prefer == 'copy', on_progress=_copy_progress('getting'))
+        _say_copied(r, 'restored', f'{r["copied"]} recordings brought from {r["place"]}')
 
 
 def cmd_publish(a):
@@ -817,6 +889,21 @@ def order_prompt(title=None):
     return text.replace('{what}', f'a podcast "{title}"' if title else 'a podcast').strip() + '\n'
 
 
+def cmd_storage(a):
+    p = Project(a.project)
+    if a.action == 'status':
+        st = storage.status(p)
+        if st['kind'] == 'git':
+            text = (f'Git repository {st["root"]}, branch {st["branch"]}, remote {st["remote_url"] or "none"}\n'
+                    f'{len(st["files"])} changed files, versions: {", ".join(v["name"] for v in st["versions"]) or "none"}')
+        else:
+            text = f'Synchronised by {st["service"]}' if st['service'] else 'On this computer only: keep it in a git repository or a synchronised folder'
+        return say(text, st)
+    r = storage.push(p, a.message) if a.action == 'push' else storage.version(p, a.name, a.message)
+    say(f'{"Version " + r["version"] + ": " if "version" in r else ""}{r["files"]} files saved'
+        f'{", sent to " + r["remote"] if r["pushed"] else "" if r["remote"] else " on this computer (the repository has no remote)"}', r)
+
+
 def cmd_handoff(a):
     """Instructions for another AI session that wants podcasts made in its own repository; with --prompt
     the text the user gives that session (or its user) to start."""
@@ -871,6 +958,10 @@ def cmd_workspace(a):
             f'- start your AI session here (e.g. `claude`), trust the folder and accept the plugin, then /podcastz:prepare',
             {'workspace': ws.dir})
         return
+    if a.action in ('git', 'place'):
+        st = storage.connect(a.dir or os.getcwd(), a.remote) if a.action == 'git' else storage.place_status(a.dir or os.getcwd())
+        return say({'git': f'Git repository {st.get("root")}, remote {st.get("remote_url") or "none"}', 'synced': f'Synchronised by {st["service"]}',
+                    'local': 'On this computer only'}[st['kind']], st)
     ws = need_ws()
     projects = [project_summary(Project(os.path.join(ws.projects_dir, slug))) for slug in ws.projects()]
     st = {'workspace': ws.dir, 'projects_dir': ws.projects_dir, 'repo': repo_of(ws.dir), 'projects': projects,
@@ -1045,10 +1136,29 @@ def main(argv=None):
     s.add_argument('action', choices=['status', 'set', 'delete', 'test'])
     s.add_argument('provider', nargs='?')
     s = cmd('workspace', cmd_workspace, project=False)
-    s.add_argument('action', choices=['init', 'status'])
+    s.add_argument('action', choices=['init', 'status', 'git', 'place'])
     s.add_argument('dir', nargs='?')
+    s.add_argument('--remote', metavar='URL', help='git: address of the remote repository')
     s.add_argument('--marketplace', default=wsmod.DEFAULT_MARKETPLACE,
                    help='plugin marketplace: GitHub owner/repo or a local path')
+    s = cmd('recordings', cmd_recordings, project=False)
+    s.add_argument('action', choices=['status', 'backup', 'restore', 'config', 'set-keys', 'delete-keys', 'test'])
+    s.add_argument('project', nargs='?', help='project folder or slug (status, backup, restore)')
+    s.add_argument('--prefer', choices=['local', 'copy'], help='which side wins when a recording differs on both')
+    s.add_argument('--folder', metavar='DIR', help='config: a backed-up folder')
+    s.add_argument('--s3', action='store_true', help='config: S3-compatible storage')
+    s.add_argument('--endpoint', metavar='URL', help='address of the storage (default: Amazon S3 in the region)')
+    s.add_argument('--region')
+    s.add_argument('--bucket')
+    s.add_argument('--prefix', metavar='FOLDER', help='folder in the bucket')
+    s.add_argument('--link', metavar='URL', help='web address of the place, saved with the podcasts')
+    s.add_argument('--together', action='store_true', help='config: the podcasts folder itself is backed up')
+    s.add_argument('--none', action='store_true', help='config: no copy')
+    s = cmd('storage', cmd_storage, project=False)
+    s.add_argument('action', choices=['status', 'push', 'version'])
+    s.add_argument('project', help='project folder or slug')
+    s.add_argument('--name', help='version name (default: the next number, v1, v2, …)')
+    s.add_argument('-m', '--message', help='what changed')
     s = cmd('request', cmd_request, project=False)
     s.add_argument('action', choices=['list', 'add', 'done'])
     s.add_argument('id', nargs='?')

@@ -57,8 +57,14 @@ The AI session and the podcastz machinery never talk to each other directly. The
 
 Edit a line in `text/` (or ask the session), run `podcastz check`, then *Generate audio* again: only the changed lines are generated (the cache is keyed by text, voice, model and settings), then *Publish*.
 
+## Keeping and versioning
+
+Keep texts and sources in a Git repository and let podcastz copy the recordings to a backed-up folder or S3 storage; or keep everything in one synchronised folder such as OneDrive. With Git, a podcast of yours has *Push…* (`storage push`: commit of that podcast's files and a push) and *Save a version…* (`storage version`: the same with a tag `<podcast>/v1`); you see the list of files first, and nothing is saved without your click. A podcast that belongs to another project is saved by that project; the app only says where it is.
+
+After `build`, `redo` and `mix`, the episodes and the paid segments (`cache/tts/`) of your own podcasts are copied to `<place>/<podcast>/` with a `manifest.json` of their fingerprints, and `recordings.json` in the podcast says where they are (`podcastz recordings status|backup|restore`). The place is a setting on your computer; S3 keys are in the credential store. Nothing is deleted there, and a recording changed on another computer is not overwritten without your decision. See [Keep your podcasts safe](getting-started.md#keep-your-podcasts-safe).
+
 ## Where things are not stored
 
-- No podcast data is ever copied outside its project folder by podcastz.
+- podcastz copies podcast data outside the project folder only where you tell it to: *Publish*, a push to your Git repository, and the copy of recordings in the place you chose.
 - API keys live only in your operating system's credential store (or environment variables), never in project files, logs or messages.
 - The app never talks to an AI model; preparation always runs in your own AI session.

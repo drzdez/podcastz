@@ -42,13 +42,47 @@ Other AI tools can follow the `AGENTS.md` that every project contains; they get 
 
 A workspace is one folder that holds all your podcasts (one subfolder each). Your AI session runs there, and the app opens it.
 
-In the app: *Podcasts → Start a new podcast → My podcast*, write a name, and the first time choose this folder; the app prepares it, creates the podcast and offers to start the AI session, which interviews you. *For another project or person* gives a prompt to copy instead: the podcast is then kept and prepared in that project. Without the app:
+In the app: *Podcasts → Start a new podcast → My podcast*, write a name and press *Create*. The app offers your default place (set in *Settings → Place for my podcasts*; `Podcasts` in your home folder until you set one), or pick another one; it prepares the folder, creates the podcast and offers to start the AI session, which interviews you. *For another project or person* gives a prompt to copy instead: the podcast is then kept and prepared in that project. Without the app:
 
 ```sh
 podcastz workspace init ~/Podcasts
 ```
 
-This adds `podcastz.workspace.json`, a `.podcastz/` folder for runtime files (ignored by git), and `.claude/settings.json`, which enables the plugin for every Claude Code session started in the folder. The workspace can be a git repository: commit sources, scripts and `podcast.json`; audio and cache are large and can be regenerated or backed up separately.
+This adds `podcastz.workspace.json`, a `.podcastz/` folder for runtime files (ignored by git), and `.claude/settings.json`, which enables the plugin for every Claude Code session started in the folder.
+
+### Keep your podcasts safe
+
+Sources and scripts are the work you cannot get back, and recordings cost money. podcastz keeps no copy of them anywhere by itself, so the app asks at the first start where they should be (later in *Settings → Where podcasts are kept*):
+
+- **Git and a backed-up place (recommended).** Texts and sources are in a Git repository: a history of every change, versions you can return to, and a copy on the server. Recordings are too large for Git, so podcastz copies them to a backed-up folder (OneDrive, Google Drive, a network drive) or to S3 storage. Use a private repository when the sources are not yours to publish.
+- **One backed-up folder.** Without Git: texts, sources and recordings are together, for example in OneDrive, and nothing else is needed.
+
+#### Texts and sources in Git
+
+The app shows, in every podcast of yours, how many files changed, and offers:
+
+- *Push…* lists the changed files, saves them (a commit) and sends them to the remote repository.
+- *Save a version…* does the same and marks the state with a tag, for example `how-dns-works/v2`. Use it when a podcast is finished or before a bigger change.
+
+Only the files of that podcast are saved (with `podcastz.workspace.json` and `.gitignore`); other changes in the repository stay as they are. The app never overwrites anything in the remote: when it has newer changes, get them first with `git pull`. Without the app: `podcastz storage status|push|version <podcast>`.
+
+To set it up, create an empty private repository, for example on GitHub, and write its address in *Settings → Where podcasts are kept* (or run `podcastz workspace git <folder> --remote <address>`).
+
+The first push from the app sends everything. Git needs your name and e-mail (`git config user.name`, `git config user.email`) and signs you in to the server with its own sign-in window.
+
+#### Recordings
+
+podcastz works with recordings in the podcast's folder. After each generation it copies the new ones to the place you chose: the episodes and the paid sentences they are made of, so that after losing a computer you pay for nothing twice.
+
+- **A backed-up folder:** choose a folder outside your podcasts, for example `OneDrive/Podcast recordings`. Every podcast gets its own subfolder.
+- **S3 storage** (Amazon S3, Cloudflare R2, Backblaze B2, MinIO or another compatible server): the address, region, bucket and an access key that may list, read and write objects in that bucket. The keys are kept only in the credential store of your operating system.
+- Nothing is ever deleted in the copy.
+
+The podcast's `recordings.json`, saved in Git with the texts, says which recordings belong to the scripts and where they are, also with a web link if you give one. It contains the folder or the address and bucket of the storage, never keys. On another computer, get the texts from Git, set the same place in Settings, and the podcast offers *Get them*.
+
+When a recording was changed on two computers, nothing is overwritten and the app asks which one to keep. Podcasts of other projects are not copied by themselves.
+
+Without the app: `podcastz recordings config --folder <folder>`, then `podcastz recordings status|backup|restore <podcast>`.
 
 ## 5. Text-to-speech keys
 

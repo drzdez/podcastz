@@ -2,6 +2,15 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.18 – 2026-12-30
+
+- **Where podcasts are kept.** At the first start the app asks where your podcasts should be safe: texts and sources in a Git repository and recordings copied to a backed-up folder (OneDrive, Google Drive, a network drive) or S3 storage; or, without Git, everything in one backed-up folder. Later it is in Settings, where a folder can also be made a Git repository and connected to its remote.
+- Podcasts in Git: *Push…* shows the changed files, saves them and sends them; *Save a version…* also marks the state with a tag, for example `how-dns-works/v2`. Only the files of that podcast are saved, and newer changes in the remote are never overwritten. Podcasts of other projects are saved by those projects.
+- Recordings: after each generation the new episodes and the paid sentences they are made of are copied to the place you chose, so nothing is paid twice after losing a computer. Nothing is deleted there. `recordings.json` in the podcast says where the recordings are; on another computer *Get them* brings them. When a recording differs on two computers, the app asks which one to keep.
+- S3 storage: Amazon S3, Cloudflare R2, Backblaze B2, MinIO and other compatible servers. The keys are only in the credential store of the operating system, and the connection is checked when you save it.
+- *Start a new podcast* offers your default place, or another one for that podcast. The default place is in Settings.
+- CLI: `podcastz storage status|push|version`, `podcastz recordings status|backup|restore|config`, `podcastz workspace git|place`.
+
 ## 0.1.17 – 2026-12-30
 
 - **Start a new podcast** is one button on the first page, now called *Podcasts*. *My podcast* needs only a name: its folder is created in the one place for your podcasts, which you choose once. *For another project or person* gives a prompt to copy, with links to the instructions and the skill; the podcast is then prepared and kept in that project.

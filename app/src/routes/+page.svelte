@@ -3,6 +3,7 @@
   import { open as pickFolder } from '@tauri-apps/plugin-dialog';
   import { openPath } from '@tauri-apps/plugin-opener';
   import { getVersion } from '@tauri-apps/api/app';
+  import { homeDir, join } from '@tauri-apps/api/path';
   import { listen } from '@tauri-apps/api/event';
   import { check, type Update } from '@tauri-apps/plugin-updater';
   import { relaunch } from '@tauri-apps/plugin-process';
@@ -16,6 +17,8 @@
   import Help from '$lib/Help.svelte';
   import Episodes from '$lib/Episodes.svelte';
   import Sources from '$lib/Sources.svelte';
+  import Storage from '$lib/Storage.svelte';
+  import Keeping from '$lib/Keeping.svelte';
   import VoiceSetup, { type Sample } from '$lib/VoiceSetup.svelte';
   import { shouldCheck, shouldOffer } from '$lib/update';
   import { RELEASES, releasesSince, itemHtml, type Release } from '$lib/releaseNotes';
@@ -44,6 +47,12 @@
   let whatsNew = $state<Release[]>([]);
   let keyChecks = $state<Record<string, KeyCheck>>({});
   let workspace = $state('');
+  // where new podcasts of the user go unless they pick another folder; until it is set, a folder is suggested
+  let defaultPlace = $state('');
+  let suggestedPlace = $state('');
+  // the introduction about where podcasts are kept is offered once, until it is finished or put off
+  let keepingAsked = $state(true);
+  let storagePanel = $state<{ found: (n: number) => void } | null>(null);
   let client = $state('claude');
   let status = $state<WorkspaceStatus | null>(null);
   let error = $state('');
@@ -152,23 +161,48 @@
     catch (e) { estimate = null; estimateError = String((e as Error).message ?? e); }
   }
 
-  /** The one folder for own podcasts; a folder used for the first time is prepared after a confirmation. */
-  async function choosePlace(): Promise<boolean> {
-    const dir = await pickFolder({ directory: true, title: 'The folder for all my podcasts' });
-    if (typeof dir !== 'string') return false;
+  /** The default folder for own podcasts (Settings); a folder used for the first time is prepared after a confirmation. */
+  async function choosePlace(): Promise<void> {
+    const dir = await pickFolder({ directory: true, title: 'The folder for my podcasts', defaultPath: defaultPlace || undefined });
+    if (typeof dir !== 'string') return;
     try {
       let place = dir;
       try { place = (await cli<WorkspaceStatus>(['workspace', 'status'], dir)).workspace; }
       catch (e) {
         if (!String((e as Error).message ?? e).startsWith('Not inside a podcastz workspace')) throw e;
-        if (!confirm(`Keep all your podcasts in this folder?\n\n${dir}\n\nEvery podcast gets its own subfolder. podcastz adds its settings here `
-          + '(podcastz.workspace.json, .claude/settings.json, .gitignore entries for generated audio); your files stay as they are.')) return false;
-        await cli(['workspace', 'init', dir], dir);
+        if (!confirm(`Keep your podcasts in this folder?\n\n${dir}\n\nEvery podcast gets its own subfolder. podcastz adds its settings here `
+          + '(podcastz.workspace.json, .claude/settings.json, .gitignore entries for generated audio); your files stay as they are.')) return;
+        place = await preparePlace(dir);
       }
-      status = await cli<WorkspaceStatus>(['workspace', 'status'], place);
       await useWorkspace(place);
-      return true;
-    } catch (e) { notice = String((e as Error).message ?? e); return false; }
+      await setDefaultPlace(place);
+    } catch (e) { notice = String((e as Error).message ?? e); }
+  }
+
+  /** The folder as a place for podcasts: the workspace it is in, or a new one (also when the folder does not exist yet). */
+  async function preparePlace(dir: string): Promise<string> {
+    try { return (await cli<WorkspaceStatus>(['workspace', 'status'], dir)).workspace; }
+    catch { return (await cli<{ workspace: string }>(['workspace', 'init', dir])).workspace; }
+  }
+
+  /** Use the offered folder as the default place. */
+  async function acceptPlace(): Promise<void> {
+    try {
+      const ws = await preparePlace(status?.workspace || suggestedPlace);
+      await useWorkspace(ws);
+      await setDefaultPlace(ws);
+    } catch (e) { notice = String((e as Error).message ?? e); }
+  }
+
+  async function setDefaultPlace(dir: string) {
+    defaultPlace = dir;
+    await setSetting('defaultPlace', dir);
+  }
+
+  /** Let the user pick another folder for one new podcast; '' when cancelled. */
+  async function pickPlace(): Promise<string> {
+    const dir = await pickFolder({ directory: true, title: 'The folder for this podcast (it gets its own subfolder)' });
+    return typeof dir === 'string' ? dir : '';
   }
 
   async function useWorkspace(dir: string) {
@@ -197,13 +231,15 @@
   const slugify = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-  /** Create an own podcast from its name; returns what went wrong, or ''. */
-  async function createPodcast(title: string): Promise<string> {
-    if (!status) return 'Choose the folder for your podcasts first.';
+  /** Create an own podcast from its name in the given place; returns what went wrong, or ''. */
+  async function createPodcast(title: string, place: string, makeDefault: boolean): Promise<string> {
     try {
+      const ws = await preparePlace(place);
       const name = slugify(title) || `podcast-${new Date().toISOString().slice(0, 10)}`;
-      const r = await cli<{ dir: string }>(['new', name, '--title', title], status.workspace);
-      status = await cli<WorkspaceStatus>(['workspace', 'status'], status.workspace);
+      const r = await cli<{ dir: string }>(['new', name, '--title', title], ws);
+      if (makeDefault) await setDefaultPlace(ws);
+      status = await cli<WorkspaceStatus>(['workspace', 'status'], ws);
+      await useWorkspace(ws);
       newOpen = false; notice = '';
       slug = r.dir; tab = 'project'; projectView = 'sources';
       return '';
@@ -403,9 +439,11 @@
     if (seconds) row.audio_min = Math.round(seconds / 6) / 10;
   }
 
-  async function runJob(args: string[], confirmText?: string) {
-    if (!projCwd || jobId !== null) return;
-    if (confirmText && !confirm(confirmText)) return;
+  /** Run a long CLI task; returns its last error, or ''. */
+  async function runJob(args: string[], confirmText?: string): Promise<string> {
+    if (!projCwd || jobId !== null) return 'Another task is running.';
+    if (confirmText && !confirm(confirmText)) return '';
+    let failure = '';
     jobLog = []; progress = null; jobStep = '';
     const left: Record<string, number> = {};
     const code = await job(args, projCwd, (l: JobLine) => {
@@ -429,7 +467,12 @@
       }
       else if (l.event === 'done') jobLog = [...jobLog, `Finished: ${l.chars_sent} characters, ~$${l.usd}`];
       else if (l.event === 'published') jobLog = [...jobLog, `Published to ${l.target} (${(l.copied as string[]).length} files)`];
-      else if (l.event === 'error') jobLog = [...jobLog, `Error ${l.episode ?? ''}: ${l.message}`];
+      else if (l.event === 'copying') jobStep = `${l.what} recordings ${l.file}/${l.files}`;
+      else if (l.event === 'backup' || l.event === 'restored') {
+        jobLog = [...jobLog, `${l.copied} recordings ${l.event === 'backup' ? 'copied to' : 'brought from'} ${l.place}`];
+        storagePanel?.found((l.conflicts as string[]).length);
+      }
+      else if (l.event === 'error') { failure = String(l.message); jobLog = [...jobLog, `Error ${l.episode ?? ''}: ${l.message}`]; }
       else if (l.event === 'sample') { jobLog = [...jobLog, `Sample ready (${l.chars_per_hour} chars/hour)`]; addSample(l); }
       else if (l.event === 'log' && l.message) jobLog = [...jobLog, String(l.message)];
     }, (id) => (jobId = id));
@@ -438,6 +481,7 @@
     reloadKey++;
     await loadProject();
     await refresh();
+    return failure;
   }
 
   async function loadKeys() {
@@ -555,7 +599,10 @@
     (async () => {
       recent = (await getSetting<RecentEntry[]>('recent')) ?? [];
       client = (await getSetting('client')) ?? 'claude';
-      const ws = await getSetting('workspace');
+      defaultPlace = (await getSetting<string>('defaultPlace')) ?? '';
+      keepingAsked = (await getSetting<boolean>('keepingAsked')) ?? false;
+      suggestedPlace = await join(await homeDir(), 'Podcasts');
+      const ws = (await getSetting<string>('workspace')) || defaultPlace;
       if (ws) await useWorkspace(ws);
       // `podcastz open <folder>` / `podcastz-app <folder>`: show that podcast
       const start = await startupProject();
@@ -667,8 +714,12 @@
 
   {#if tab === 'workspace'}
     <section>
+      {#if !keepingAsked && suggestedPlace && !newOpen}
+        <Keeping first place={defaultPlace || status?.workspace || suggestedPlace} isDefault={!!defaultPlace} onChoose={choosePlace} onAccept={acceptPlace}
+          onDone={async () => { keepingAsked = true; await setSetting('keepingAsked', true); }} />
+      {/if}
       {#if newOpen || (loaded && !status?.projects.length && !externals.length)}
-        <NewPodcast place={status?.projects_dir ?? null} onPlace={choosePlace} onCreate={createPodcast} onOpenFolder={addExternal}
+        <NewPodcast place={defaultPlace || status?.workspace || suggestedPlace} isDefault={!!defaultPlace} onPlace={pickPlace} onCreate={createPodcast} onOpenFolder={addExternal}
           onClose={newOpen ? () => (newOpen = false) : undefined} />
       {:else}
         <div class="row"><button class="primary start" onclick={() => (newOpen = true)}>+ Start a new podcast</button></div>
@@ -695,7 +746,11 @@
       {:else}
         <p class="place"><small>Kept in <code>{status.projects_dir}</code>, one subfolder each.</small>
           <button class="link" onclick={() => openPath(status!.projects_dir)}>Open folder</button>
-          <button class="link" onclick={choosePlace}>Change…</button></p>
+          {#if !defaultPlace}<button class="link" onclick={() => setDefaultPlace(status!.workspace)}>Make it the default place</button>
+          {:else if defaultPlace !== status.workspace}<small>This is not your default place.</small>
+            <button class="link" onclick={() => useWorkspace(defaultPlace)}>Show the default place</button>
+            <button class="link" onclick={() => setDefaultPlace(status!.workspace)}>Make this the default</button>
+          {:else}<button class="link" onclick={() => (tab = 'settings')}>Change in Settings…</button>{/if}</p>
         <table>
           <thead><tr><th>Podcast</th><th>Stage</th><th>Episodes</th><th>Sources</th><th></th></tr></thead>
           <tbody>
@@ -756,6 +811,9 @@
       <h2>{project.title ?? project.slug}</h2>
       <p><small>{project.state.stage}: {project.state.message ?? ''}</small>
         <button onclick={() => openPath(projectDir)}>Open folder</button></p>
+      <Storage bind:this={storagePanel} project={project.dir} cwd={projCwd} title={project.title ?? project.slug} external={project.external}
+        owner={project.repo?.name} {reloadKey} busy={jobId !== null} step={jobStep}
+        onJob={(args) => runJob(args)} onCancel={() => jobId !== null && cancelJob(jobId)} onSettings={() => { tab = 'settings'; loadKeys(); }} />
       {#if !project.episodes}
         <div class="next">
           {#if project.external}
@@ -914,6 +972,7 @@
     </section>
   {:else if tab === 'settings'}
     <section>
+      <Keeping place={defaultPlace || status?.workspace || suggestedPlace} isDefault={!!defaultPlace} onChoose={choosePlace} onAccept={acceptPlace} onChanged={() => reloadKey++} />
       <h2>API keys for text-to-speech</h2>
       <p><small>Keys are stored in the operating system credential store ({keys?.store === false ? 'not available' : 'Windows Credential Manager, macOS Keychain or Linux Secret Service'}),
         shared with the podcastz CLI. The app never shows a key; saving checks it with a free request to the provider.

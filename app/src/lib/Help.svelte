@@ -119,6 +119,10 @@
   </ol>
   <p>Anything else for the session (a new podcast, a better source, a shorter episode): type it under
     <em>Ask the AI session</em>. The session picks it up with your next message there and marks it done.</p>
+  <p><strong>Keep your podcasts safe:</strong> texts and sources in a Git repository, where each podcast gets <em>Push…</em> and
+    <em>Save a version…</em>, and recordings copied to a backed-up folder or S3 storage; or everything in one synchronised folder such as OneDrive.
+    Set it in <em>Settings → Where podcasts are kept</em>.
+    <button onclick={() => openUrl(DOCS.keeping)}>How to set it up</button></p>
   <div class="row">
     <button onclick={() => openUrl(DOCS.gettingStarted)}>Installation guide</button>
     <button onclick={() => openUrl(DOCS.howItWorks)}>How the data flows</button>

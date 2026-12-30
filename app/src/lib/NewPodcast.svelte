@@ -1,20 +1,25 @@
 <script lang="ts">
-  // Start a new podcast: an own one (only a name; its folder is created in the one place for own podcasts),
+  // Start a new podcast: an own one (only a name; its folder is created in the default place, or in another one picked here),
   // or one made in another project, by a prompt for the AI session there.
   import { cli } from './api';
 
   interface Props {
-    /** The place for own podcasts, when it is chosen already. */
-    place: string | null;
-    onPlace: () => Promise<boolean>;
-    onCreate: (title: string) => Promise<string>;
+    /** The place offered for own podcasts, and whether it is the default set by the user (otherwise a suggestion). */
+    place: string;
+    isDefault: boolean;
+    /** Pick another folder; '' when cancelled. */
+    onPlace: () => Promise<string>;
+    onCreate: (title: string, place: string, makeDefault: boolean) => Promise<string>;
     onOpenFolder: () => void;
     onClose?: () => void;
   }
-  let { place, onPlace, onCreate, onOpenFolder, onClose }: Props = $props();
+  let { place, isDefault, onPlace, onCreate, onOpenFolder, onClose }: Props = $props();
 
   let kind = $state<'own' | 'other' | null>(null);
   let title = $state('');
+  let where = $state<'offered' | 'another'>('offered');
+  let another = $state('');
+  let makeDefault = $state(false);
   let otherTitle = $state('');
   let prompt = $state('');
   let msg = $state('');
@@ -24,8 +29,15 @@
   async function create() {
     if (!title.trim() || busy) return;
     busy = true; msg = '';
-    try { if (place || (await onPlace())) msg = await onCreate(title.trim()); }
+    // creating in the suggested place accepts it as the default
+    try { msg = where === 'another' ? await onCreate(title.trim(), another, makeDefault) : await onCreate(title.trim(), place, !isDefault); }
     finally { busy = false; }
+  }
+
+  async function pick() {
+    const dir = await onPlace();
+    if (dir) { if (!another) makeDefault = !isDefault; another = dir; }
+    where = another ? 'another' : 'offered';
   }
 
   $effect(() => {
@@ -58,10 +70,21 @@
     <form class="row" onsubmit={(e) => { e.preventDefault(); create(); }}>
       <!-- svelte-ignore a11y_autofocus -->
       <input bind:value={title} autofocus aria-label="Name of the podcast" placeholder="Name of the podcast, for example How DNS works" />
-      <button class="primary" disabled={!title.trim() || busy}>{place ? 'Create' : 'Choose the place and create'}</button>
+      <button class="primary" disabled={!title.trim() || !place || busy}>{busy ? 'Creating…' : 'Create'}</button>
     </form>
-    <p><small>{#if place}Its folder is created in <code>{place}</code>.
-      {:else}The first time you choose one folder for all your podcasts, for example a repository. Every podcast gets its own subfolder there.{/if}
+    <fieldset>
+      <legend>Where to keep it</legend>
+      <label><input type="radio" name="where" value="offered" bind:group={where} />
+        <code>{place}</code> <small>{isDefault ? 'default place' : 'suggested; it becomes your default place'}</small></label>
+      <div class="other">
+        <label><input type="radio" name="where" value="another" checked={where === 'another'} onclick={(e) => { if (another) where = 'another'; else { e.preventDefault(); pick(); } }} />
+          {#if another}<code>{another}</code>{:else}Another place…{/if}</label>
+        {#if another}<button type="button" class="link" onclick={pick}>Change…</button>{/if}
+      </div>
+      {#if where === 'another'}<label class="sub"><input type="checkbox" bind:checked={makeDefault} /> Use it as the default place from now on</label>{/if}
+    </fieldset>
+    <p><small>The podcast gets its own subfolder there. In a folder used for the first time podcastz also adds its settings; your files stay as they are. The default place is in Settings.
+      Recommended: a Git repository or a synchronised folder such as OneDrive, so that scripts and sources are not lost.
       Topic, length, language and sources are agreed with the AI session in the next step.</small></p>
   {:else if kind === 'other'}
     <div class="row"><input bind:value={otherTitle} aria-label="Name or topic" placeholder="Name or topic (optional)" /></div>
@@ -84,7 +107,11 @@
   .kinds button.active { border-color: #1e4fa8; background: #eef3fc; }
   .kinds span { font-size: 13px; color: #4b5563; }
   .row { display: flex; gap: 10px; align-items: center; margin: 12px 0 0; }
-  input { flex: 1; padding: 8px 10px; border: 1px solid #c7ccd6; border-radius: 6px; font-size: 14px; }
+  fieldset { border: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; font-size: 14px; }
+  legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+  .other { display: flex; gap: 10px; align-items: center; }
+  .sub { margin-left: 22px; }
+  .row input { flex: 1; padding: 8px 10px; border: 1px solid #c7ccd6; border-radius: 6px; font-size: 14px; }
   textarea { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 8px 10px; border: 1px solid #c7ccd6; border-radius: 6px; font-size: 13px; font-family: inherit; }
   p { margin: 8px 0 0; }
   .warn { color: #8a5a00; }

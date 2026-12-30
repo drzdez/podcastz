@@ -15,6 +15,30 @@ export interface Request { id: string; project?: string | null; text: string; st
 export interface WorkspaceStatus {
   workspace: string; projects_dir: string; repo?: RepoInfo | null; projects: ProjectSummary[]; session: SessionInfo | null; app: unknown; requests: Request[];
 }
+/** Where a podcast is kept (`podcastz storage status`); the fields after `service` are there only for git. */
+export interface StorageStatus {
+  kind: 'git' | 'synced' | 'local'; service: string | null;
+  root?: string; branch?: string | null; remote?: string | null; remote_url?: string | null; ignored?: boolean;
+  files?: { path: string; change: 'new' | 'changed' | 'deleted' }[];
+  ahead?: number | null; to_push?: boolean;
+  versions?: { name: string; date: string; message: string }[]; next_version?: string;
+}
+/** Where the folder with podcasts is (`podcastz workspace place`). */
+export interface PlaceStatus {
+  path: string; kind: 'git' | 'synced' | 'local'; service: string | null;
+  root?: string; branch?: string | null; remote?: string | null; remote_url?: string | null;
+}
+/** The user's place for the copy of recordings (`podcastz recordings config`); never key values. */
+export interface RecordingsConfig {
+  kind: 'folder' | 's3' | 'together' | null; label: string; keys: string | null; link?: string;
+  path?: string; service: string | null; available: boolean | null;
+  endpoint?: string; region?: string; bucket?: string; prefix?: string;
+}
+export interface RecordingsStatus {
+  config: RecordingsConfig; own: boolean; files: number; bytes: number; pending: number; pending_bytes: number; at: string | null;
+  /** From recordings.json: where the recordings are, and episodes that are not on this computer. */
+  kept_in: { kind: string; service?: string | null; folder: string; bucket?: string; link?: string } | null; missing: string[];
+}
 export interface Source {
   id: string; title: string; origin: string; file?: string; original?: string; kind?: string;
   status: 'proposed' | 'approved' | 'rejected'; added_by: string; note?: string;
@@ -132,6 +156,7 @@ export const diagnostics = () => invoke<Diagnostics>('diagnostics');
 export const REPO_URL = 'https://github.com/drzdez/podcastz';
 export const DOCS = {
   gettingStarted: `${REPO_URL}/blob/main/docs/getting-started.md`,
+  keeping: `${REPO_URL}/blob/main/docs/getting-started.md#keep-your-podcasts-safe`,
   howItWorks: `${REPO_URL}/blob/main/docs/how-it-works.md`,
   skills: `${REPO_URL}/blob/main/plugin/README.md`,
   issues: `${REPO_URL}/issues`,

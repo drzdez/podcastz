@@ -39,6 +39,10 @@ cd app && npm install && npm run tauri dev
 2. **Preparation in your AI session**: interview, research into `sources/`, scripts into `text/`, review, then `podcastz check`. Progress goes to `state.json`.
 3. **Audio**: `podcastz estimate`, `sample`, `build` (asks before spending), `publish`. Segments are cached by content, so editing one line regenerates only that line.
 
+## Where to keep your podcasts
+
+Recommended: texts and sources in a **Git repository** (the app offers push and versions as tags) and recordings, which are too large for Git, copied by podcastz to a **backed-up folder** such as OneDrive or to **S3 storage**. Without Git, keep everything together in one backed-up folder; nothing else is needed. The app asks at the first start. See [Keep your podcasts safe](docs/getting-started.md#keep-your-podcasts-safe).
+
 ## CLI (core)
 
 ```sh
