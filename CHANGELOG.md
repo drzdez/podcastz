@@ -2,6 +2,11 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.25 – 2026-12-30
+
+- **Whether a podcast goes to the phone folder is ticked where you generate its audio**, at the top of *What the audio needs*, also before the first generation. Without a folder, ticking it asks for one.
+- *Settings* → *Phone app* is the overview of all podcasts, also of those without recordings.
+
 ## 0.1.24 – 2026-12-30
 
 - **A folder for the phone app** (*Settings* → *Phone app*): after each generation the finished podcast is saved there as one ZIP. Share the folder from OneDrive, paste the link into the podcastz app for Android, and the phone always has the current recordings.

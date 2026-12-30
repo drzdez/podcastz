@@ -15,14 +15,13 @@
   let msg = $state('');
 
   const text = (e: unknown) => String((e as Error).message ?? e);
-  const shown = $derived(podcasts.filter((p) => p.episodes || p.saved));
-  const waiting = $derived(shown.filter((p) => p.on && p.saved !== 'current'));
+  const waiting = $derived(podcasts.filter((p) => folder?.path && p.on && p.episodes && p.saved !== 'current'));
 
   async function load() {
     const asked = list;
     try {
       const f = await cli<PhoneFolder>(['phone', 'config']);
-      const p = f.path && dirs.length ? (await cli<{ podcasts: PhonePodcast[] }>(['phone', 'status', ...dirs])).podcasts : [];
+      const p = dirs.length && (single || f.path) ? (await cli<{ podcasts: PhonePodcast[] }>(['phone', 'status', ...dirs])).podcasts : [];
       if (asked === list) { folder = f; podcasts = p; }
     } catch (e) { msg = text(e); }
   }
@@ -41,19 +40,28 @@
     const dir = await pickFolder({ directory: true, title: 'The folder for the phone app', defaultPath: folder?.path ?? undefined });
     if (typeof dir === 'string') await run(['config', '--folder', dir]);
   }
+
+  /** Ticking without a folder asks for it first; the box then shows what is really set. */
+  async function toggle(p: PhonePodcast, box: HTMLInputElement) {
+    if (box.checked && !folder?.path) await choose();
+    if (!box.checked || folder?.path) await run([box.checked ? 'on' : 'off', p.dir]);
+    box.checked = !!folder?.path && !!podcasts.find((x) => x.dir === p.dir)?.on;
+  }
 </script>
 
 {#snippet state_(p: PhonePodcast)}
-  {#if !p.on}<small>not saved for the phone</small>
+  {#if !folder?.path}<small>you choose a folder first, for example in OneDrive</small>
+  {:else if !p.on}<small>not saved for the phone</small>
+  {:else if !p.episodes}<small>saved there after the first generation</small>
   {:else if p.saved === 'current'}<small class="good">✓ the phone folder is up to date</small>
   {:else}<small class="warn">{p.saved ? 'the phone folder has an older recording' : 'not in the phone folder yet'}</small>{/if}
 {/snippet}
 
 {#if single}
-  {#if folder?.path && shown.length}
-    {@const p = shown[0]}
+  {#if folder && podcasts.length}
+    {@const p = podcasts[0]}
     <div class="row">
-      <label><input type="checkbox" checked={p.on} disabled={busy || disabled} onchange={() => run([p.on ? 'off' : 'on', p.dir])} /> Keep in the phone folder</label>
+      <label><input type="checkbox" checked={!!folder.path && p.on} disabled={busy || disabled} onchange={(e) => toggle(p, e.currentTarget)} /> After generating, save to the phone folder</label>
       {@render state_(p)}
       {#if waiting.length}<button disabled={busy || disabled} onclick={() => run(['save', p.dir])}>{busy ? 'Saving…' : 'Save now'}</button>{/if}
       <button class="link" onclick={onSettings}>Settings</button>
@@ -69,10 +77,10 @@
     <div class="row"><code>{folder.path}</code><button disabled={busy} onclick={choose}>Change…</button><button onclick={() => openPath(folder!.path!)}>Open folder</button>
       <button disabled={busy} onclick={() => run(['config', '--none'])}>Stop using it</button></div>
     <p class={folder.available ? (folder.service ? 'good' : 'warn') : 'bad'}><small>{folder.available ? (folder.service ? `✓ In ${folder.service}.` : 'Not recognised as synchronised: the phone can read only a folder shared from OneDrive.') : 'The folder is not available now.'}</small></p>
-    <p><small>Whoever has the link can download everything in the folder. Podcasts of other projects are therefore saved only when you tick them. Unticking takes the file out of the folder; phones keep what they have.</small></p>
-    {#each shown as p (p.dir)}
-      <div class="row"><label title={p.dir}><input type="checkbox" checked={p.on} disabled={busy} onchange={() => run([p.on ? 'off' : 'on', p.dir])} /> {p.title}{p.own ? '' : ' (another project)'}</label>{@render state_(p)}</div>
-    {:else}<p><small>No podcast has recordings yet.</small></p>{/each}
+    <p><small>Whoever has the link can download everything in the folder. Podcasts of other projects are therefore saved only when you tick them, here or in the podcast's Audio tab. Unticking takes the file out of the folder; phones keep what they have.</small></p>
+    {#each podcasts as p (p.dir)}
+      <div class="row"><label title={p.dir}><input type="checkbox" checked={p.on} disabled={busy} onchange={(e) => toggle(p, e.currentTarget)} /> {p.title}{p.own ? '' : ' (another project)'}</label>{@render state_(p)}</div>
+    {:else}<p><small>No podcasts yet.</small></p>{/each}
     {#if waiting.length}<div class="row"><button class="primary" disabled={busy || !folder.available} onclick={() => run(['save', ...waiting.map((p) => p.dir)], 'Saved.')}>{busy ? 'Saving…' : `Save now (${waiting.length})`}</button></div>{/if}
   {:else}
     <div class="row"><button disabled={busy} onclick={choose}>Choose a folder…</button></div>

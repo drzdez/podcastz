@@ -922,6 +922,7 @@
         <p><small>{estimate.model}, {estimate.rate}: all lines ${estimate.usd_total.toFixed(2)} (${estimate.usd_per_hour.toFixed(2)} per audio hour).
           Generated lines are kept in the project's cache, so only new or changed lines are paid again.</small></p>
         <h3>What the audio needs</h3>
+        <Phone dirs={[projectDir]} single {reloadKey} disabled={jobId !== null} onSettings={() => { tab = 'settings'; loadKeys(); }} />
         <div class="steps">
           <button disabled={jobId !== null || checkErrors > 0}
             onclick={() => runJob(['build', slug!, '--yes'], toGen
@@ -963,7 +964,6 @@
         <p><small>{estimateError || 'No estimate yet.'}</small></p>
         {#if jobId !== null}<div class="row"><button onclick={() => cancelJob(jobId!)}>Cancel</button><span>Working…</span></div>{/if}
       {/if}
-      <Phone dirs={[projectDir]} single {reloadKey} disabled={jobId !== null} onSettings={() => { tab = 'settings'; loadKeys(); }} />
       {#if jobLog.length}<pre>{jobLog.join('\n')}</pre>{/if}
     {/if}
     </section>
