@@ -5,7 +5,7 @@ description: Write two-voice dialogue podcast scripts in the podcastz format (NN
 
 # Write the scripts
 
-Input: `BRIEF.md`, `work/plan.md`, `sources/`, speakers from `podcast.json`. Drafts go to `work/` (for example `work/round-1-drafting/draft-01.md`), finals to `text/NN-slug.md`.
+Input: `BRIEF.md`, `notes/index.md`, `work/plan.md`, `sources/` (start with `sources/index.md`), speakers from `podcast.json`. Drafts go to `work/` (for example `work/round-1-drafting/draft-01.md`), finals to `text/NN-slug.md`.
 
 ## Format (parsed by the TTS pipeline, enforced by `podcastz check`)
 
@@ -70,6 +70,6 @@ Numbering: the number is the play order and is the same in the file name, the he
 
 ## Facts
 
-Every factual claim comes from the **approved** sources (`podcastz source list <project> --status approved`). Keep a map `work/sources-map.md`: claim → source file and section. Hedge uncertain claims, drop unsupported ones, and list anything taken from outside the sources separately.
+Every factual claim comes from the **approved** sources (`podcastz source list <project> --status approved`). Look the topic up in `sources/index.md` and read the lines it points to; the summary there is a guide, not a source. Keep a map `work/sources-map.md`: claim → source file and section. Hedge uncertain claims, drop unsupported ones, and list anything taken from outside the sources separately.
 
 Update the state: `podcastz state . script -m "drafts of <n> episodes"`.

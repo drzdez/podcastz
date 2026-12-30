@@ -28,8 +28,11 @@ podcastz source add <project> --title "Operator manual" --origin https://example
 podcastz source list <project> [--status approved]
 podcastz source set <project> s003 --status approved|rejected [--note "..."]
 podcastz source read <project> s003          # the text of a source (or a file name in sources/)
+podcastz source set <project> s001 --summary "<what it says>" --topics "zones, records, caching"
+podcastz source index <project>              # rebuild sources/index.md after editing a source's text
 ```
 
+- **Give every source a summary and topics** (two to five sentences: what it covers, what it is good for, what it lacks). `sources/index.md` is generated from them and from the headings of the text, with line numbers; it lists what still needs a summary or has an outdated one. Later steps find the right section there and read only those lines, so keep headings in the extracted text and add descriptive `##` headings to a long text that has none (headings only, do not change the text).
 - New sources start as `proposed`. Sources the user provided can be added with `--status approved --by user`.
 - Ask the user to review proposals (or let them do it in the app) before writing scripts; say briefly why each source is worth using.
 - Later steps use **approved** sources only; never rely on `rejected` ones. If the user rejects a source a plan depends on, find a replacement or adjust the plan.

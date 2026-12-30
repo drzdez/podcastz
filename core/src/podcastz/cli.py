@@ -5,6 +5,8 @@ Projects
   podcastz state <project> [stage] [-m message]
   podcastz check <project>                 validate scripts before audio (exit 1 on errors)
   podcastz source list|add|set|read <project> ...   curated sources (sources/index.json)
+  podcastz source set <project> <id> --summary T [--topics "a, b"] | source index <project>   sources/index.md: where to find what
+  podcastz note list|index <project> | add <project> --kind decision --title T --text T   what the AI session should remember
   podcastz storage status|push|version <project> [--name v2] [-m message]   where it is kept; save to git, tag a version
 Audio
   podcastz languages | quote --language cs --hours 1
@@ -37,7 +39,7 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, recordings, secrets_store, sources, storage, verify, voices
+from . import PodcastzError, __version__, notes, recordings, secrets_store, sources, storage, verify, voices
 from . import workspace as wsmod
 from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
@@ -224,14 +226,37 @@ def cmd_source(a):
             raise PodcastzError('source add needs --title and --origin')
         s = sources.add(p, a.title, a.origin, file=a.file, kind=a.kind, status=a.status or 'proposed',
                         by=a.by, note=a.note, original=a.original)
+        if a.summary is not None or a.topics is not None:
+            s = notes.describe(p, s['id'], a.summary, a.topics)
+        notes.index_sources(p)
         emit('sources', p, f'{s["id"]} added: {s["title"]}')
         say(f'{s["id"]} {s["status"]}: {s["title"]}', s)
+    elif a.action == 'index':
+        r = notes.index_sources(p)
+        say(f'sources/index.md: {r["sources"]} sources' + (f'; summary missing or outdated: {", ".join(r["to_summarise"])}'
+                                                          if r['to_summarise'] else ''), r)
     else:
         if not a.id:
             raise PodcastzError('source set needs the source id')
         s = sources.set_status(p, a.id, a.status, a.note)
+        if a.summary is not None or a.topics is not None:
+            s = notes.describe(p, a.id, a.summary, a.topics)
+        notes.index_sources(p)
         emit('sources', p, f'{s["id"]} {s["status"]}')
         say(f'{s["id"]} {s["status"]}: {s["title"]}', s)
+
+
+def cmd_note(a):
+    p = Project(a.project)
+    if a.action == 'add':
+        n = notes.add(p, a.title, a.text, a.kind)
+        return say(f'notes/{n["file"]}', n)
+    found = notes.index_notes(p) if a.action == 'index' else notes.items(p)
+    if JSON:
+        return out({'project': p.slug, 'notes': found})
+    for n in found:
+        print(f'{n["kind"]:14} {n["title"][:60]:60} notes/{n["file"]}')
+    print(f'{len(found)} notes')
 
 
 # ---------- audio ----------
@@ -1041,6 +1066,10 @@ def cmd_hook(a):
         ws.set_session(slug, session_id=data.get('session_id'), client='claude-code', state=state,
                        cwd=data.get('cwd'), transcript=data.get('transcript_path'), project=slug)
         ws.emit('session', state, slug)
+        if a.event == 'session-start' and slug and data.get('source') != 'resume':  # a resumed one has it already
+            text = notes.session_context(Project(os.path.join(ws.projects_dir, slug)))
+            if text:
+                print(text + '\n')
         if a.event in ('session-start', 'prompt'):
             text = wsmod.pending_requests_text(ws, slug)
             if text:
@@ -1094,7 +1123,7 @@ def main(argv=None):
     cmd('check', cmd_check)
     cmd('episodes', cmd_episodes, episodes=True)
     s = cmd('source', cmd_source, project=False)
-    s.add_argument('action', choices=['list', 'add', 'set', 'read'])
+    s.add_argument('action', choices=['list', 'add', 'set', 'read', 'index'])
     s.add_argument('project')
     s.add_argument('id', nargs='?', help='source id (set, read) or a file name in sources/ (read)')
     s.add_argument('--title')
@@ -1105,6 +1134,14 @@ def main(argv=None):
     s.add_argument('--status', choices=sources.STATUSES)
     s.add_argument('--by', default='session', choices=['session', 'user'])
     s.add_argument('--note')
+    s.add_argument('--summary', help='what the source says, in a few sentences (for sources/index.md)')
+    s.add_argument('--topics', help='comma-separated topics of the source')
+    s = cmd('note', cmd_note, project=False)
+    s.add_argument('action', choices=['list', 'add', 'index'])
+    s.add_argument('project')
+    s.add_argument('--kind', default='decision', choices=list(notes.KINDS))
+    s.add_argument('--title')
+    s.add_argument('--text')
     cmd('estimate', cmd_estimate, episodes=True)
     s = cmd('models', cmd_models, project=False)
     s.add_argument('project', nargs='?', help='podcast folder (prices in its language)')

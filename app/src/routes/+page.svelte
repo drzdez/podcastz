@@ -999,7 +999,9 @@
         <input id="client" bind:value={client} onchange={() => setSetting('client', client)} />
       </div>
       <p><small>Each podcast has its own AI session, started in the folder of the podcast in its own terminal window: a new one gets
-        <code>/podcastz:prepare</code>, an earlier conversation goes on with <code>--continue</code>. The app never talks to the model itself.</small></p>
+        <code>/podcastz:prepare</code>, an earlier conversation goes on with <code>--continue</code>. The app never talks to the model itself.
+        The command is run in PowerShell, so it can also set something first, for example a Claude configuration folder of its own:
+        <code>$env:CLAUDE_CONFIG_DIR='D:\my-claude'; claude</code></small></p>
     </section>
   {:else if tab === 'help'}
     <Help {status} {workspace} {keys} {checking} {updateMsg} {autoCheck} {lastCheck}

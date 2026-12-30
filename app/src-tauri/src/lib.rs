@@ -19,6 +19,8 @@ mod secrets;
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
 #[derive(Default)]
 struct Jobs {
@@ -448,6 +450,22 @@ fn session_window(folder: &std::path::Path) -> String {
     format!("podcastz-{name}")
 }
 
+/// Windows Terminal: on the PATH as stored right now, not only the app's own (an app started by the installer
+/// has the machine's PATH only). `wt.exe` is an app execution alias, which `is_file` cannot follow.
+#[cfg(windows)]
+fn find_terminal() -> Option<PathBuf> {
+    std::env::split_paths(&child_path()).map(|d| d.join("wt.exe")).find(|p| p.symlink_metadata().is_ok())
+}
+
+/// Without Windows Terminal: PowerShell in a console window of its own.
+#[cfg(windows)]
+fn start_in_console(dir: &std::path::Path, window: &str, command: &str) -> Result<(), String> {
+    Command::new("powershell.exe")
+        .args(["-NoExit", "-Command", &format!("$Host.UI.RawUI.WindowTitle = '{window}'; {command}")])
+        .current_dir(dir).env("PATH", child_path()).creation_flags(CREATE_NEW_CONSOLE)
+        .spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Open the AI session of one podcast in the podcast's folder, in a PowerShell window of its own: focus that
 /// window, or start the client there (`continue_previous` → `claude --continue`, otherwise a new session
 /// with a first prompt).
@@ -462,26 +480,21 @@ fn open_session(folder: String, focus_only: bool, continue_previous: bool, clien
     let command = if continue_previous { format!("{client} --continue") } else { format!("{client} '/podcastz:prepare'") };
     #[cfg(windows)]
     {
-        let has_wt = Command::new("where").arg("wt.exe").creation_flags(CREATE_NO_WINDOW)
-            .output().map(|o| o.status.success()).unwrap_or(false);
+        let wt = find_terminal();
         if focus_only {
-            if !has_wt {
-                return Err("Windows Terminal not found; switch to the session window yourself".into());
-            }
-            Command::new("wt.exe").args(["-w", &window, "focus-tab", "-t", "0"]).spawn().map_err(|e| e.to_string())?;
+            let wt = wt.ok_or("Windows Terminal not found; switch to the session window yourself")?;
+            Command::new(wt).args(["-w", &window, "focus-tab", "-t", "0"]).spawn().map_err(|e| e.to_string())?;
             return Ok("focused".into());
         }
-        if has_wt {
+        if let Some(wt) = wt {
             // a bare `;` separates commands of wt
-            Command::new("wt.exe")
+            Command::new(wt)
                 .args(["-w", &window, "new-tab", "--title", &window, "--suppressApplicationTitle",
                        "-d", &folder.replace(';', "\\;"),
                        "powershell.exe", "-NoExit", "-Command", &command.replace(';', "\\;")])
-                .spawn().map_err(|e| e.to_string())?;
+                .env("PATH", child_path()).spawn().map_err(|e| e.to_string())?;
         } else {
-            Command::new("cmd.exe")
-                .args(["/c", "start", &window, "powershell.exe", "-NoExit", "-Command", &command])
-                .current_dir(dir).spawn().map_err(|e| e.to_string())?;
+            start_in_console(dir, &window, &command)?;
         }
         Ok("started".into())
     }
@@ -545,6 +558,24 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Opens a real window for a moment: `cargo test console_window -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn console_window_runs_in_the_podcast_folder() {
+        let dir = std::env::temp_dir().join(format!("podcastz console {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        start_in_console(&dir, "podcastz-test", "Set-Content seen.txt $Host.UI.RawUI.WindowTitle; exit").unwrap();
+        let seen = dir.join("seen.txt");
+        let got = (0..100).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::fs::read_to_string(&seen).ok().filter(|t| !t.trim().is_empty())
+        });
+        assert_eq!(got.as_deref().map(str::trim), Some("podcastz-test"));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn each_podcast_has_its_own_session_window() {

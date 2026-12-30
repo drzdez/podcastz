@@ -16,6 +16,10 @@ def load(p):
     return load_json(path) if os.path.exists(path) else {'sources': []}
 
 
+def save(p, idx):
+    save_json(_path(p), idx)
+
+
 def items(p, status=None):
     return [s for s in load(p)['sources'] if not status or s.get('status') == status]
 
@@ -122,7 +126,7 @@ def files(p):
         for name in sorted(names):
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root).replace(os.sep, '/')
-            if rel == 'index.json' or name.startswith('.'):
+            if rel in ('index.json', 'index.md') or name.startswith('.'):
                 continue
             ext = os.path.splitext(name)[1].lower()
             out.append({'name': rel, 'path': full, 'size': os.path.getsize(full), 'ext': ext,

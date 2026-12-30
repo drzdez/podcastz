@@ -19,6 +19,8 @@ The AI session and the podcastz machinery never talk to each other directly. Eac
     .podcastz/session.json       is its AI session running, busy or idle (plugin hooks; not committed)
     sources/                     material, one file per source
     sources/index.json           the source list: proposed / approved / rejected
+    sources/index.md             summary and sections of every source with line numbers (generated)
+    notes/                       decisions, preferences, pronunciation, open questions; index.md is generated
     work/                        plan, drafts, reviews
     text/NN-slug.md              final scripts
     audio/NN-slug.mp3            episodes
@@ -32,6 +34,7 @@ The AI session and the podcastz machinery never talk to each other directly. Eac
 |---|---|---|---|
 | `BRIEF.md`, `podcast.json` title and language | writes after the interview | answers, corrects | reads |
 | `sources/*`, `sources/index.json` | proposes sources | approves, rejects, adds | lists |
+| `notes/*` | writes what the next session must know | reads, corrects | generates the index |
 | `work/*`, `text/*` | writes and reviews | reads, asks for changes | checks |
 | `state.json` | updates the stage | – | shows it |
 | `.podcastz/requests/` | handles, marks done | leaves requests | stores |
@@ -51,6 +54,12 @@ The AI session and the podcastz machinery never talk to each other directly. Eac
 - *Start* or *Continue* in an open podcast opens its AI session in a new PowerShell window, in the folder of the podcast; *Show* brings that window to the front. On macOS and Linux start the session in that folder yourself.
 - *Leave request* (for example "find a primary source on DNSSEC") writes `.podcastz/requests/<id>.json`. With your next message in the session of that podcast, or when you start it, the plugin puts the request into its context; the session handles it and marks it done. Nothing is typed into your terminal for you.
 - Approving or rejecting a source in the app changes `sources/index.json`; the session sees it the next time it reads the list.
+
+## What the session remembers
+
+A new AI session does not know what you agreed on in an earlier one. The podcast therefore keeps its own memory in `notes/`: one short file per decision, preference, pronunciation or open question, with a generated index that the plugin gives to each new session. The notes are plain files in the podcast's folder, so they are saved to git with it and any AI tool can read them. Claude Code's own memory is switched off in podcast folders (`autoMemoryEnabled` in `.claude/settings.json`): it lies outside the podcast and is shared by all folders of one repository. Conversations themselves stay on your computer.
+
+`sources/index.md` does the same for material: a summary, topics and the sections of every source with line numbers. The session looks a topic up there and reads only the part it needs instead of whole documents. When the text of a source changes, its summary is marked as outdated.
 
 ## Changing a finished podcast
 

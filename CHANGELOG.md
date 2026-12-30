@@ -2,6 +2,14 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.22 – 2026-12-30
+
+- **Fixed: *Start* of the AI session ended with "Windows cannot find podcastz-…"** when the app had been started by the installer. The app now finds Windows Terminal in that case too, and without Windows Terminal it opens a plain PowerShell window.
+- **The podcast remembers.** Decisions, your preferences, pronunciation and open questions are kept as short notes in the podcast's folder (`notes/`), and a new AI session gets their list at its start. They are saved to Git with the podcast. Claude Code's own memory is switched off in podcasts, because it lies outside them and podcasts in one repository would share it.
+- **Index of sources.** `sources/index.md` holds a summary, topics and the sections of every source with line numbers, so the AI session reads only the part it needs. A summary is marked as outdated when the text changes. The app shows the summaries in the *Sources* tab.
+- Settings: the command of the AI session may set something first, for example another Claude configuration folder.
+- CLI: `podcastz note add|list|index`, `podcastz source index`, `podcastz source set --summary --topics`. Plugin 0.3.10.
+
 ## 0.1.21 – 2026-12-30
 
 - Only the last two versions are kept on the GitHub Releases page; older ones are removed when a new version is published. Their source code stays available under its tag. Nothing changes in the app itself.

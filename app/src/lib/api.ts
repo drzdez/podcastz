@@ -44,6 +44,8 @@ export interface RecordingsStatus {
 export interface Source {
   id: string; title: string; origin: string; file?: string; original?: string; kind?: string;
   status: 'proposed' | 'approved' | 'rejected'; added_by: string; note?: string;
+  /** What the source says, written by the AI session. */
+  summary?: string; topics?: string[];
   /** The origin as a local file or folder inside the project or its repository (from `source list`). */
   origin_path?: string; origin_dir?: boolean; origin_text?: boolean;
 }

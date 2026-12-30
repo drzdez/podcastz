@@ -32,6 +32,8 @@ The unit the app opens is a **workspace** with one folder per podcast (for examp
 - **The app asks the session**: buttons such as *Find more sources on…*, *Re-check this source*, *Shorten episode 2* write `.podcastz/requests/<id>.json`. The plugin's `SessionStart` and `UserPromptSubmit` hooks put the pending requests of that podcast into its session's context, and the app focuses the session window; the session handles them and marks them done with `podcastz request done <id>`. Nothing is typed into the terminal on the user's behalf.
 - **Sources are curated together**: `sources/index.json` in each project lists every source (title, origin, file, who added it, status `proposed` / `approved` / `rejected`, note). The `research` skill adds proposals with `podcastz source add`; the user approves, rejects or adds sources in the app (or tells the session); the `script` and `review` skills use approved sources only.
 
+- **Memory belongs to the podcast (2026-12-30)**: `notes/*.md` with a generated `notes/index.md`, and `sources/index.md` with summaries and line numbers of sections; the `SessionStart` hook refreshes both and puts the notes index into the context. Claude Code's auto memory is off there: it is stored outside the project, per git repository, so podcasts in one repository would share it. No search database: a podcast has tens of sources, an index and text search are enough, and plain files can be versioned and read by any AI tool.
+
 ## 2. Components
 
 ```

@@ -106,8 +106,8 @@ class Workspace:
         return slug if slug in self.projects() else None
 
     def enable_plugin(self, slug):
-        """Enable the plugin for sessions started in the podcast's folder: Claude Code reads .claude/settings.json
-        only from the folder it starts in. What the podcast's settings already say is kept. True when changed."""
+        """Settings of Claude Code for a podcast: the plugin is enabled for sessions started in the podcast's folder (Claude Code reads .claude/settings.json
+        only from the folder it starts in) and its own memory is off. What the podcast's settings already say is kept. True when changed."""
         path = os.path.join(self.projects_dir, slug, *SETTINGS)
         own = load_json(path) if os.path.exists(path) else {}
         shared = load_json(self.path(*SETTINGS)) if os.path.exists(self.path(*SETTINGS)) else {}
@@ -115,6 +115,9 @@ class Workspace:
         before = json.dumps(own, sort_keys=True)
         own.setdefault('extraKnownMarketplaces', {}).setdefault('podcastz', source)
         own.setdefault('enabledPlugins', {}).setdefault(PLUGIN, True)
+        # Claude Code's own memory lies outside the podcast and is one for all folders of a repository;
+        # what is worth remembering goes to the podcast's notes/ (podcastz note)
+        own.setdefault('autoMemoryEnabled', False)
         if json.dumps(own, sort_keys=True) == before:
             return False
         os.makedirs(os.path.dirname(path), exist_ok=True)

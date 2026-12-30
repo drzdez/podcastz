@@ -9,7 +9,7 @@ Run the review as a **separate agent** that did not write the text, when subagen
 
 ## What to check
 
-1. **Facts**: every factual claim against the approved sources (`podcastz source list <project> --status approved`; use `work/sources-map.md`, but verify yourself). A claim resting on a proposed or rejected source is a finding. Unsupported, distorted or over-generalised claims are findings, with the source and a corrected wording.
+1. **Facts**: every factual claim against the approved sources (`podcastz source list <project> --status approved`; use `work/sources-map.md` and `sources/index.md` to find the place, but verify in the text of the source, never against a summary). A claim resting on a proposed or rejected source is a finding. Unsupported, distorted or over-generalised claims are findings, with the source and a corrected wording.
 2. **Completeness**: does each episode deliver its goal from `work/plan.md` and the brief? Missing essentials get a short addition (no more than about 10 % length).
 3. **Clarity**: would a listener without prior knowledge follow it? Terms explained, examples concrete, no dense monologues, episodes connect.
 4. **Structure** (the `script` skill, unless the brief asks for another form): the opening replica says the number, title and what the listener learns; no greeting, guest introduction or goodbye; one question or concept per chapter; the summary adds nothing new; the last replica repeats the number and title; the spoken number equals the file name.

@@ -13,11 +13,14 @@ Talk to the user in their language. Work only inside this folder.
 | `state.json` | you, at every stage change | progress the app shows live |
 | `sources/` | you | research material, one Markdown file per source or topic, each with its origin (URL, file, book); downloaded documents in `sources/originals/` |
 | `sources/index.json` | you and the user (in the app) | the source list: register each source with `podcastz source add` (`--file` for the text, `--original` for a downloaded document); the user reads, approves or rejects them in the app; use approved sources only |
-| `work/` | you | plan, drafts, reviews, notes |
+| `sources/index.md` | generated | summary and sections of every source with line numbers: look here first, then read only the lines you need |
+| `notes/` | you | what a later session must know: decisions, the user's preferences, pronunciation, open questions; one thing per file, `notes/index.md` is generated |
+| `work/` | you | plan, drafts, reviews |
 | `text/NN-slug.md` | you | final scripts (format below) |
 | `audio/`, `cache/`, `.podcastz/` | the app | do not touch |
 
 Update the state with `podcastz state . <stage> -m "<short message>"` if the `podcastz` command is available, otherwise edit `state.json` directly (`stage`, `message`, `updated` as ISO time).
+At the start read `notes/index.md` if it exists. Write down what has to last with `podcastz note add . --kind decision|preference|pronunciation|question|lesson --title "…" --text "…"`: a later session does not remember this conversation. After editing a note or a source by hand run `podcastz note index .` or `podcastz source index .`.
 Stages: `interview` → `research` → `script` → `review` → `ready`.
 
 ## 1. Interview (stage `interview`)
@@ -35,6 +38,7 @@ Write `BRIEF.md`, set `title` and `language` in `podcast.json`, and confirm the 
 ## 2. Research (stage `research`)
 
 - Collect material into `sources/` with the origin of every fact. Prefer primary and authoritative sources.
+- Give every source a summary: `podcastz source set . s001 --summary "…" --topics "a, b"`; `sources/index.md` is made from it.
 - Note conflicts between sources instead of silently choosing one.
 - Write `work/plan.md`: episodes, what each one explains, how they build on each other. Show the plan to the user.
 

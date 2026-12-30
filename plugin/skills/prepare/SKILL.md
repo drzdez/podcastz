@@ -17,6 +17,14 @@ You guide the user from an idea to reviewed, TTS-ready scripts. The user wants t
 - If `podcastz` is not on PATH, or there is no workspace yet, run the `setup` skill first.
 - Read `state.json` and continue from its stage instead of starting over. Read `AGENTS.md` if present; the project may add its own rules (for example HTML comments the project's own pipeline reads - leave them intact).
 
+## Notes: what the next session must know
+
+A later session in this folder does not remember this conversation, and Claude's own memory is off in podcasts. Whatever has to last goes into the podcast's files, which are kept with it (in git, on another computer, for another AI tool):
+
+- `podcastz note add . --kind decision --title "<short>" --text "<what and why>"`, one thing per note; kinds `decision`, `preference` (how the user wants it), `pronunciation`, `question` (open), `lesson`. A changed or answered note: edit its file in `notes/`, delete one that no longer holds, then `podcastz note index .`.
+- Write a note when the user decides or corrects something, and before every stage change go through the conversation for what is missing. What `BRIEF.md`, the plan, the sources or the scripts already say does not belong into notes; neither do passwords or keys.
+- The index of the notes comes into your context at the start of a session (otherwise read `notes/index.md`).
+
 Record progress at every stage change: `podcastz state . <stage> -m "<short message>"` (stages `interview`, `research`, `script`, `review`, `ready`).
 
 ## 1. Interview

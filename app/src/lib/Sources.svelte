@@ -105,6 +105,7 @@
           {:else}{s.origin}{/if}
           {s.note ? ' – ' + s.note : ''} · {s.kind ? s.kind + ' · ' : ''}by {s.added_by}
         </small>
+        {#if s.summary}<details class="summary"><summary>Summary</summary>{s.summary}{#if s.topics?.length}<br /><small>Topics: {s.topics.join(', ')}</small>{/if}</details>{/if}
         <div class="actions">
           {#if text}<button onclick={() => read(text.name, s)}>Read</button>
           {:else if s.origin_text}<button onclick={() => read(s.id, s)}>Read</button>{/if}
@@ -195,4 +196,6 @@
   .doc :global(th), .doc :global(td) { border: 1px solid #e3e6ec; padding: 4px 8px; }
   .doc :global(a) { color: #1e4fa8; }
   .error { color: #b42318; }
+  .summary { font-size: 14px; margin: 4px 0; }
+  .summary summary { cursor: pointer; color: #4b5563; }
 </style>
