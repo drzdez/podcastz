@@ -12,6 +12,8 @@ Audio
   podcastz languages | quote --language cs --hours 1
   podcastz estimate <project> [-e 01 02]   characters, minutes, cost (total / still to generate)
   podcastz voices [--provider openai|elevenlabs] [--language cs]
+  podcastz voice-example <project> <voice> [--model M] [--record]   (a recorded line, or a short paid example)
+  podcastz rate-voice <provider> <voice> [--stars 0-3] [--note TEXT] [--gender female|male|neutral]
   podcastz configure <project> [--model M] [--voice SPEAKER=V] [--episode-voice 01:SPEAKER=V] [--dry-run]
   podcastz sample <project> [-e 01] [--chars 1500] [--model M --voice SPEAKER=V] [--yes]
   podcastz build <project> [-e 01] [--dry-run] [--yes]
@@ -42,11 +44,11 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, look, notes, package, phone, recordings, secrets_store, sources, storage, verify, voices
+from . import PodcastzError, __version__, look, my_voices, notes, package, phone, recordings, secrets_store, sources, storage, verify, voice_examples, voices
 from . import workspace as wsmod
 from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
-from .pricing import LANGS, PRICING, chars_per_hour, cost, cost_per_hour, fmt_hours, quote, rate_label
+from .pricing import LANGS, PRICING, chars_per_hour, cost, cost_per_hour, fmt_hours, provider, quote, rate_label
 from .project import STAGES, Project, create, data_home, done, load_json, save_json
 from .tts import AccountError, add_missing, generate, list_voices, regenerate
 
@@ -350,20 +352,53 @@ def cmd_estimate(a):
 
 
 def cmd_voices(a):
-    found = list_voices(a.provider, a.language, a.prefer)
+    found = my_voices.described(a.provider, list_voices(a.provider, a.language, a.prefer))
     if JSON:
         out({'provider': a.provider, 'voices': found})
         return
     for v in found:
-        print(f'{v["id"]:24}  {v["name"][:40]:40}  {",".join(v["languages"]) or "-":12}  {v.get("gender", "")}')
+        print(f'{v["id"]:24}  {v["name"][:40]:40}  {",".join(v["languages"]) or "-":12}  {v["gender"]:8} {"*" * v["stars"]:3}  {v["note"]}'.rstrip())
+
+
+def cmd_voice_example(a):
+    """A short example of a voice in the podcast's language; recorded (and paid) only with --record."""
+    p = Project(a.project)
+    if a.model:
+        voices.choose(p.cfg, p.lang, a.model)
+        p.use_config()
+    p.require_audio_config()
+    f = voice_examples.find(p, provider(p.tts['model']), a.voice)
+    usd = voice_examples.price(p, p.tts['model'])
+    paid = False
+    if not f and a.record:
+        if not confirm(f'Example of {a.voice}: ~ ${usd:.3f}. Generate?', a.yes):
+            return
+        f, paid = voice_examples.record(p, a.voice), True
+    if JSON:
+        out({'voice': a.voice, 'audio': voice_examples.as_uri(f) if f else None, 'usd': usd, 'recorded': paid})
+    else:
+        print(f or f'No example of {a.voice} yet; --record makes one for about ${usd:.3f}')
+
+
+def cmd_rate_voice(a):
+    """The user's own rating and note of a voice, kept on this computer for all podcasts."""
+    mine = my_voices.save(a.provider, a.voice, a.stars, a.note, a.gender)
+    say(f'{a.voice}: ' + (', '.join(f'{k} {v}' for k, v in mine.items()) or 'nothing noted'),
+        {'provider': a.provider, 'voice': a.voice, 'mine': mine})
+
+
+def _examples(p, models):
+    """Voices that can be heard in the podcast's language at once, and the price of recording one more example."""
+    return {'examples': {prov: voice_examples.available(p, prov) for prov in PRICING['providers']},
+            'example_usd': {m['id']: voice_examples.price(p, m['id']) for m in models}}
 
 
 def cmd_models(a):
     """Text-to-speech models the app offers: grouped by provider, with price per audio hour for the
     language, whether a key is available, and the provider's voices when they are fixed."""
-    lang = a.language
-    if a.project:
-        lang = lang or Project(a.project).lang
+    lang, p = a.language, Project(a.project) if a.project else None
+    if p:
+        lang = lang or p.lang
     models = []
     for mid, m in PRICING['models'].items():
         prov = m['provider']
@@ -371,10 +406,11 @@ def cmd_models(a):
                        'usd_per_hour': round(cost_per_hour(mid, lang), 2) if lang else None,
                        'instructions': bool(m.get('supports_instructions')),
                        'default': mid == PRICING['default_model'], 'ends': m.get('ends')})
-    providers = {p: {'key': secrets_store.source(p), 'voices': info.get('voices') or None,
+    providers = {p: {'key': secrets_store.source(p), 'voices': info.get('voices') or None, 'voice_info': info.get('voice_info') or {},
                      'note': info.get('note', '')} for p, info in PRICING['providers'].items()}
     if JSON:
-        out({'language': lang, 'prices_as_of': PRICING.get('as_of'), 'models': models, 'providers': providers})
+        out({'language': lang, 'prices_as_of': PRICING.get('as_of'), 'models': models, 'providers': providers,
+             'my_voices': my_voices.load(), **(_examples(p, models) if p and p.lang and p.tts.get('model') else {})})
         return
     for m in models:
         key = 'key ok' if providers[m['provider']]['key'] else 'no key'
@@ -1244,6 +1280,17 @@ def main(argv=None):
     s.add_argument('--provider', default='openai', choices=list(PRICING['providers']))
     s.add_argument('--language')
     s.add_argument('--prefer', metavar='LANGUAGE', help='language of the previews')
+    s = cmd('voice-example', cmd_voice_example)
+    s.add_argument('voice', help='voice ID')
+    s.add_argument('--model')
+    s.add_argument('--record', action='store_true', help='record it when there is none (paid)')
+    s.add_argument('--yes', action='store_true', help='do not ask')
+    s = cmd('rate-voice', cmd_rate_voice, project=False)
+    s.add_argument('provider', choices=list(PRICING['providers']))
+    s.add_argument('voice', help='voice ID')
+    s.add_argument('--stars', type=int, help='1 to 3, 0 removes the rating')
+    s.add_argument('--note', help='an empty text removes it')
+    s.add_argument('--gender', help='how it sounds to you: female, male or neutral')
     s = cmd('sample', cmd_sample, episodes=True)
     s.add_argument('--chars', type=int, default=SAMPLE_CHARS)
     choice(s)  # tried without saving it

@@ -2,6 +2,12 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.28 – 2026-12-30
+
+- **Woman or man?** Lists of voices say how each voice sounds, for every provider. It is found out each time the voices are listed, so changes at the provider show up: the provider's own word, else the pitch measured from its example of the voice, else an estimate. Point at the word to see which; you can correct it.
+- **Your favourite voices:** *Compare and rate the voices* in the *Audio* tab gives a voice one to three stars and your own note, without changing the voices of the podcast. The best rated voices are first in every list, with their notes. Ratings belong to you, not to a podcast, and stay on this computer.
+- **Listen to every voice:** ▶ next to a voice plays a line of your podcast already recorded with it, or the provider's example. For OpenAI, whose examples are in English or missing, one sentence in the language of your podcast can be recorded for the price shown on the button (usually less than a cent); it is kept for all your podcasts.
+
 ## 0.1.27 – 2026-12-30
 
 - **Words are no longer lost on Bluetooth and in the car.** The recordings contained places of complete silence, in which some headphones, amplifiers and cars switch off and wake up late, so the first words after a pause were missing although they are in the recording. Episodes now have a very faint noise instead and start with a second of it; after a longer pause the player goes on a second earlier.

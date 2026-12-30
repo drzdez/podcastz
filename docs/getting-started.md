@@ -100,7 +100,9 @@ You need a key from at least one provider:
 - ElevenLabs (`eleven_v4`, best quality; voices from its library need a paid plan)
 - OpenAI (`gpt-4o-mini-tts`, cheap, accepts pronunciation instructions; OpenAI switches it off on 6 January 2027)
 
-Store it in your operating system's credential store:
+In the *Audio* tab, *Compare and rate the voices* lets you listen to them, see whether they sound like a woman or a man, and keep your own stars and notes.
+
+Store the key in your operating system's credential store:
 
 ```sh
 podcastz key set openai        # prompts for the key; nothing is printed

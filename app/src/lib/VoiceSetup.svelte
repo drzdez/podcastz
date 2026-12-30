@@ -4,9 +4,11 @@
   import { untrack } from 'svelte';
   import { cli } from './api';
   import VoicePicker, { type Voice } from './VoicePicker.svelte';
+  import type { Hear } from './VoiceExample.svelte';
+  import VoiceList, { type Mine } from './VoiceList.svelte';
 
   interface Model { id: string; provider: string; note: string; rate: string; usd_per_hour: number | null; instructions: boolean; default: boolean; ends?: string | null }
-  interface Provider { key: string | null; voices: string[] | null; note: string }
+  interface Provider { key: string | null; voices: string[] | null; note: string; voice_info: Record<string, { gender?: string; preview?: string }> }
   type BySpeaker = Record<string, string | null>;
   interface Info {
     speakers: string[]; voices: BySpeaker; tts: { provider: string; model: string }; language?: string | null;
@@ -15,6 +17,7 @@
   }
   interface Quote { lines: number; chars: number; lines_to_generate: number; usd: number; usd_max: number; usd_sample: number; without_voice: string[] }
   export interface Sample { label: string; url: string }
+  type Listed = { id: string; name: string; languages: string[]; gender?: string; preview?: string; found_gender?: string; found_from?: string };
   interface Props {
     project: string; cwd: string; reloadKey: number; disabled?: boolean; blocked?: boolean; samples: Sample[];
     onSaved: () => Promise<unknown> | void;
@@ -32,7 +35,7 @@
   let usual = $state<Record<string, string>>({});
   let picks = $state<Record<string, Record<string, string>>>({});
   let table = $state('');
-  let liveVoices = $state<Record<string, { id: string; name: string; languages: string[]; gender?: string; preview?: string }[]>>({});
+  let liveVoices = $state<Record<string, Listed[]>>({});
   let quote = $state<Quote | null>(null);
   let sampleEpisode = $state('');
   let msg = $state('');
@@ -42,12 +45,28 @@
   const chosen = $derived(models.find((m) => m.id === model));
   const provider = $derived(chosen?.provider ?? info?.tts.provider ?? '');
   const groups = $derived([...new Set(models.map((m) => m.provider))].map((p) => ({ provider: p, items: models.filter((m) => m.provider === p) })));
+  /** The user's stars, notes and corrections, by provider and voice. */
+  let mine = $state<Record<string, Record<string, Mine>>>({});
+  const SOUNDS: Record<string, string> = { female: 'woman', male: 'man', neutral: 'neutral' };
+  const short = (t: string) => (t.length > 40 ? t.slice(0, 39) + '…' : t);
+  /** Voices of the provider, the best rated first. */
   const options = $derived.by((): Voice[] => {
-    const fixed = providers[provider]?.voices;
-    if (fixed) return fixed.map((v) => ({ id: v, label: v }));
-    return (liveVoices[provider] ?? []).map((v) => ({ id: v.id, preview: v.preview,
-      label: `${v.name}${v.gender ? ' · ' + v.gender : ''}${v.languages.length ? ' · ' + v.languages.join(', ') : ''}` }));
+    const known: Listed[] = liveVoices[provider] ?? providers[provider]?.voices
+      ?.map((v) => ({ id: v, name: v, languages: [], ...providers[provider].voice_info[v], found_from: 'estimate' })) ?? [];
+    return known.map((v) => {
+      const m = mine[provider]?.[v.id] ?? {};
+      const stars = m.stars ?? 0, note = m.note ?? '', found = v.found_gender ?? v.gender ?? '', gender = m.gender ?? found;
+      return { id: v.id, name: v.name, preview: v.preview, stars, example: (examples[provider] ?? []).includes(v.id), own: !!providers[provider]?.voices, note, gender, found, from: m.gender ? 'user' : v.found_from ?? '',
+        label: [`${stars ? '★'.repeat(stars) + ' ' : ''}${v.name}`, SOUNDS[gender] ?? gender, v.languages.filter((l) => l !== 'any').join(', '), short(note)].filter(Boolean).join(' · ') };
+    }).sort((a, b) => b.stars - a.stars);
   });
+  async function rate(voice: string, what: string[]) {
+    const p = provider;
+    try {
+      const r = await cli<{ mine: Mine }>(['rate-voice', p, voice, ...what], cwd);
+      mine = { ...mine, [p]: { ...mine[p], [voice]: r.mine } };
+    } catch (e) { msg = `The rating was not saved: ${(e as Error).message ?? e}`; }
+  }
   const episodes = $derived(Object.keys(info?.episode_voices ?? {}).sort());
   const tableText = (t: Record<string, string>) => Object.entries(t).map(([k, v]) => `${k} = ${v}`).join('\n');
   const nn = (episode: string) => episode.slice(0, 2);
@@ -79,6 +98,22 @@
   const ending = $derived(models.find((m) => m.id === info?.tts.model && m.ends));
 
   const price = (usd: number) => (usd < 0.01 ? 'less than $0.01' : `about $${usd.toFixed(2)}`);
+  /** Voices with an example in the podcast's language, by provider; the price of recording one, by model. */
+  let examples = $state<Record<string, string[]>>({});
+  let examplePrice = $state<Record<string, number>>({});
+  const language = $derived.by(() => {
+    try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(info?.language ?? '') ?? 'your language'; } catch { return 'your language'; }
+  });
+  const hear = $derived<Hear>({
+    language, price: price(examplePrice[model] ?? 0.05), canRecord: hasKey && !disabled && !!info?.language,
+    audio: async (voice, record) => {
+      const p = provider;
+      const r = await cli<{ audio: string | null }>(['voice-example', project, voice, '--model', model, ...(record ? ['--record', '--yes'] : [])], cwd);
+      if (!r.audio) throw new Error('There is no recording of this voice any more.');
+      if (record) examples = { ...examples, [p]: [...(examples[p] ?? []), voice] };
+      return r.audio;
+    },
+  });
   const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const name = (p: string) => ({ openai: 'OpenAI', elevenlabs: 'ElevenLabs' })[p] ?? p;
   function ranges(eps: string[]) {
@@ -98,8 +133,8 @@
 
   async function load() {
     try {
-      const r = await cli<{ models: Model[]; providers: Record<string, Provider> }>(['models', project], cwd);
-      models = r.models; providers = r.providers;
+      const r = await cli<{ models: Model[]; providers: Record<string, Provider>; my_voices: typeof mine; examples?: typeof examples; example_usd?: typeof examplePrice }>(['models', project], cwd);
+      models = r.models; providers = r.providers; mine = r.my_voices; examples = r.examples ?? {}; examplePrice = r.example_usd ?? {};
       info = await cli<Info>(['info', project], cwd);
       model = info.tts.model;
       table = tableText(info.pronunciation);
@@ -166,13 +201,14 @@
     return () => clearTimeout(t);
   });
 
-  // live voice lists for providers without a fixed list (needs that provider's key)
+  // The list is read each time the podcast is opened: providers change their voices, and what is not stated is measured.
+  // Providers without a fixed list need their key for it.
   $effect(() => {
     const p = provider;
-    if (!p || providers[p]?.voices || liveVoices[p] || !providers[p]?.key) return;
-    cli<{ voices: (typeof liveVoices)[string] }>(['voices', '--provider', p, ...(info?.language ? ['--prefer', info.language] : [])], cwd)
+    if (!p || liveVoices[p] || !(providers[p]?.key || providers[p]?.voices)) return;
+    cli<{ voices: Listed[] }>(['voices', '--provider', p, ...(info?.language ? ['--prefer', info.language] : [])], cwd)
       .then((r) => (liveVoices = { ...liveVoices, [p]: r.voices }))
-      .catch((e) => (msg = `Cannot list ${name(p)} voices: ${(e as Error).message ?? e}`));
+      .catch((e) => providers[p]?.voices || (msg = `Cannot list ${name(p)} voices: ${(e as Error).message ?? e}`));
   });
 
   async function save(): Promise<boolean> {
@@ -229,10 +265,16 @@
     <div class="speakers">
       {#each parts as p (p.speaker + p.now)}
         <label>{p.speaker}{#if !p.only}<small> · episodes {ranges(p.eps)}{newModel && p.now ? `, now ${p.now}` : ''}</small>{/if}
-          <VoicePicker value={partVoice(p)} {options} {disabled} onpick={(v) => pickPart(p, v)}
+          <VoicePicker value={partVoice(p)} {options} {hear} {disabled} onpick={(v) => pickPart(p, v)}
             empty={new Set(p.eps.map((e) => picks[e]?.[p.speaker])).size > 1 ? 'different by episode' : undefined} /></label>
       {/each}
     </div>
+    {/if}
+    {#if options.length}
+      <details>
+        <summary>Compare and rate the voices ({options.length})</summary>
+        <VoiceList voices={options} {hear} onrate={rate} />
+      </details>
     {/if}
     {#if episodes.length > 1}
       <details>
@@ -241,7 +283,7 @@
           <thead><tr><th>Episode</th>{#each info.speakers as s}<th>{s}</th>{/each}</tr></thead>
           <tbody>
             {#each episodes as e}
-              <tr><td>{e}</td>{#each info.speakers as s}<td><VoicePicker value={picks[nn(e)]?.[s] ?? ''} {options} {disabled}
+              <tr><td>{e}</td>{#each info.speakers as s}<td><VoicePicker value={picks[nn(e)]?.[s] ?? ''} {options} {hear} {disabled}
                 onpick={(v) => (picks[nn(e)][s] = v)} /></td>{/each}</tr>
             {/each}
           </tbody>

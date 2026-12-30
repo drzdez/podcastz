@@ -8,6 +8,22 @@
       "note": "gpt-4o-mini-tts is billed per token ($0.60/1M text in, $12/1M audio out); OpenAI estimates ~$0.015 per audio minute. tts-1 / tts-1-hd per character. Voices are language-independent. OpenAI switches all three off on 2027-01-06 (https://developers.openai.com/api/docs/deprecations) and has no other model for reading a text word for word.",
       "api_key_env": "OPENAI_API_KEY",
       "voices": ["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"],
+      "voice_info_note": "OpenAI does not say whether a voice is a woman or a man: podcastz measures the pitch of the example when it lists the voices; the gender here (estimate, 2026-12-30) is used where that is not clear, and the user can correct it. Previews are the English examples of OpenAI's documentation.",
+      "voice_info": {
+        "alloy": {"gender": "neutral", "preview": "https://cdn.openai.com/API/docs/audio/alloy.wav"},
+        "ash": {"gender": "male", "preview": "https://cdn.openai.com/API/docs/audio/ash.wav"},
+        "ballad": {"gender": "male"},
+        "cedar": {"gender": "male"},
+        "coral": {"gender": "female", "preview": "https://cdn.openai.com/API/docs/audio/coral.wav"},
+        "echo": {"gender": "male", "preview": "https://cdn.openai.com/API/docs/audio/echo.wav"},
+        "fable": {"gender": "neutral", "preview": "https://cdn.openai.com/API/docs/audio/fable.wav"},
+        "marin": {"gender": "female"},
+        "nova": {"gender": "female", "preview": "https://cdn.openai.com/API/docs/audio/nova.wav"},
+        "onyx": {"gender": "male", "preview": "https://cdn.openai.com/API/docs/audio/onyx.wav"},
+        "sage": {"gender": "female", "preview": "https://cdn.openai.com/API/docs/audio/sage.wav"},
+        "shimmer": {"gender": "female", "preview": "https://cdn.openai.com/API/docs/audio/shimmer.wav"},
+        "verse": {"gender": "male"}
+      },
       "default_voices": ["marin", "cedar", "onyx", "ash"]
     },
     "elevenlabs": {
