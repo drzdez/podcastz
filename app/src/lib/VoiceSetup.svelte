@@ -16,12 +16,13 @@
   interface Quote { lines: number; chars: number; lines_to_generate: number; usd: number; usd_max: number; usd_sample: number; without_voice: string[] }
   export interface Sample { label: string; url: string }
   interface Props {
-    project: string; cwd: string; disabled?: boolean; blocked?: boolean; samples: Sample[];
+    project: string; cwd: string; reloadKey: number; disabled?: boolean; blocked?: boolean; samples: Sample[];
     onSaved: () => Promise<unknown> | void;
     onSample: (args: string[], question: string) => void;
     onRecord: () => void;
+    onSettings: () => void;
   }
-  let { project, cwd, disabled = false, blocked = false, samples, onSaved, onSample, onRecord }: Props = $props();
+  let { project, cwd, reloadKey, disabled = false, blocked = false, samples, onSaved, onSample, onRecord, onSettings }: Props = $props();
 
   let models = $state<Model[]>([]);
   let providers = $state<Record<string, Provider>>({});
@@ -72,6 +73,9 @@
     || episodes.some((e) => info!.speakers.some((s) => (picks[nn(e)]?.[s] ?? '') !== (info!.episode_voices[e][s] ?? '')))));
   const changed = $derived(newModel || voicesChanged || tableChanged);
   const hasKey = $derived(!!providers[provider]?.key);
+  /** Without the key of its provider a model has no voices to choose from; a model whose key is there is offered instead. */
+  const noVoices = $derived(!!provider && !hasKey && !options.length);
+  const ready = $derived(noVoices ? models.find((m) => providers[m.provider]?.key) : undefined);
   const ending = $derived(models.find((m) => m.id === info?.tts.model && m.ends));
 
   const price = (usd: number) => (usd < 0.01 ? 'less than $0.01' : `about $${usd.toFixed(2)}`);
@@ -189,7 +193,12 @@
     if (await save()) onRecord();
   }
 
-  $effect(() => { project; cwd; untrack(load); });
+  // another podcast, or its files changed on disk; a choice that is not saved yet is never thrown away by the latter
+  let shown = '';
+  $effect(() => {
+    project; cwd; reloadKey;
+    untrack(() => { if (project !== shown || !changed) { shown = project; load(); } });
+  });
 </script>
 
 {#if info}
@@ -207,9 +216,16 @@
         {/each}
       </select>
     </label>
-    {#if provider && !hasKey}
+    {#if noVoices}
+      <div class="ends" role="status"><strong>The voices cannot be listed: there is no {name(provider)} key yet.</strong>
+        Create one in your {name(provider)} account and save it in Settings; its voices then appear here.
+        <div class="row"><button class="primary" onclick={onSettings}>Add the {name(provider)} key…</button>
+          {#if ready}<button {disabled} onclick={() => pickModel(ready!.id)}>Use {ready.id} instead</button>
+            <small>You have a key for it{ready.ends ? `; it works until ${day(ready.ends)}` : ''}.</small>{/if}</div></div>
+    {:else if provider && !hasKey}
       <small class="warn">No {name(provider)} key yet: add it in Settings to see its voices and to generate with this model.</small>
     {/if}
+    {#if !noVoices || parts.some((p) => partVoice(p))}
     <div class="speakers">
       {#each parts as p (p.speaker + p.now)}
         <label>{p.speaker}{#if !p.only}<small> · episodes {ranges(p.eps)}{newModel && p.now ? `, now ${p.now}` : ''}</small>{/if}
@@ -217,6 +233,7 @@
             empty={new Set(p.eps.map((e) => picks[e]?.[p.speaker])).size > 1 ? 'different by episode' : undefined} /></label>
       {/each}
     </div>
+    {/if}
     {#if episodes.length > 1}
       <details>
         <summary>Voices in single episodes</summary>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { open as pickFolder } from '@tauri-apps/plugin-dialog';
+  import { open as pickFolder, save as pickTarget } from '@tauri-apps/plugin-dialog';
   import { openPath } from '@tauri-apps/plugin-opener';
   import { getVersion } from '@tauri-apps/api/app';
   import { homeDir, join } from '@tauri-apps/api/path';
@@ -128,6 +128,7 @@
   // slug holds the selected project's folder (workspace projects and folders elsewhere alike)
   const allProjects = $derived([...(status?.projects ?? []).map((p) => ({ ...p, external: false })), ...externals.map((p) => ({ ...p, external: true }))]);
   const project = $derived(allProjects.find((p) => p.dir === slug) ?? null);
+  // `project` is a new object after every status refresh; the panels get this text, so they load again only for another podcast
   const projectDir = $derived(project?.dir ?? '');
   /** Where CLI commands for the selected project run: the workspace, or the folder itself for projects elsewhere. */
   const projCwd = $derived(project ? (project.external ? project.dir : status?.workspace ?? project.dir) : '');
@@ -419,6 +420,12 @@
       : 'Request left for the AI session of this podcast. It gets it when you start it.';
   }
 
+  async function exportForPhone() {
+    if (!project) return;
+    const file = await pickTarget({ title: 'Export for phone', defaultPath: `${project.slug}.podcast.zip`, filters: [{ name: 'Podcast package', extensions: ['zip'] }] });
+    if (file) runJob(['pack', slug!, '--out', file]);
+  }
+
   /** A finished episode shows as current at once; the exact numbers come from the estimate after the whole task. */
   function episodeDone(name: string, seconds: number) {
     const row = estimate?.episodes.find((e) => e.episode === name);
@@ -456,6 +463,8 @@
         if (progress?.episode === l.episode) progress = null;
       }
       else if (l.event === 'done') jobLog = [...jobLog, `Finished: ${l.chars_sent} characters, ~$${l.usd}`];
+      else if (l.event === 'packed') jobLog = [...jobLog, `Ready for the phone: ${l.file} (${((l.bytes as number) / 1e6).toFixed(1)} MB, ${plural((l.episodes as string[]).length, 'episode')}). Copy it to the phone, for example over a synced folder, and open it in the podcastz app there.`,
+        ...((l.missing as string[]).length ? [`Left out, no audio yet: ${(l.missing as string[]).join(', ')}`] : [])];
       else if (l.event === 'published') jobLog = [...jobLog, `Published to ${l.target} (${(l.copied as string[]).length} files)`];
       else if (l.event === 'copying') jobStep = `${l.what} recordings ${l.file}/${l.files}`;
       else if (l.event === 'backup' || l.event === 'restored') {
@@ -798,7 +807,7 @@
       <h2>{project.title ?? project.slug}</h2>
       <p><small>{project.state.stage}: {project.state.message ?? ''}</small>
         <button onclick={() => openPath(projectDir)}>Open folder</button></p>
-      <Storage bind:this={storagePanel} project={project.dir} cwd={projCwd} title={project.title ?? project.slug} external={project.external}
+      <Storage bind:this={storagePanel} project={projectDir} cwd={projCwd} title={project.title ?? project.slug} external={project.external}
         owner={project.repo?.name} {reloadKey} busy={jobId !== null} step={jobStep}
         onJob={(args) => runJob(args)} onCancel={() => jobId !== null && cancelJob(jobId)} onSettings={() => { tab = 'settings'; loadKeys(); }} />
       {#if !project.episodes}
@@ -859,9 +868,9 @@
           </ul>
         </div>
       {/if}
-      <Episodes workspace={projCwd} slug={project.dir} {reloadKey} {changedLines} open={openEpisode} onRedo={redoLine} busy={jobId !== null || checkErrors > 0} />
+      <Episodes workspace={projCwd} slug={projectDir} {reloadKey} {changedLines} open={openEpisode} onRedo={redoLine} busy={jobId !== null || checkErrors > 0} />
     {:else if projectView === 'sources'}
-      <Sources project={project.dir} cwd={projCwd} external={project.external} {reloadKey}
+      <Sources project={projectDir} cwd={projCwd} external={project.external} {reloadKey}
         onAsk={(t) => ask(t)} onChanged={() => { loadSources(); refresh(); }} />
       {#if project.external}
         <p><small>This podcast belongs to another project; its AI session writes and keeps the scripts and sources.</small></p>
@@ -876,10 +885,10 @@
         <p class="error">Audio cannot be generated: the check found {plural(checkErrors, 'error')} in the scripts.
           <button class="link" onclick={() => showView('listen')}>Show errors</button></p>
       {/if}
-      <VoiceSetup project={project.dir} cwd={projCwd} disabled={jobId !== null} blocked={checkErrors > 0} onSaved={loadProject}
+      <VoiceSetup project={projectDir} cwd={projCwd} {reloadKey} disabled={jobId !== null} blocked={checkErrors > 0} onSaved={loadProject}
         samples={samples.filter((x) => x.project === slug)}
         onSample={(args, question) => runJob(['sample', slug!, ...args, '--yes'], question)}
-        onRecord={() => runJob(['build', slug!, '--complete', '--repair', '--yes'])} />
+        onRecord={() => runJob(['build', slug!, '--complete', '--repair', '--yes'])} onSettings={() => { tab = 'settings'; loadKeys(); }} />
       {#if estimate}
         {@const current = estimate.episodes.filter((e) => e.status === 'current').length}
         {@const toGen = estimate.episodes.reduce((n, e) => n + e.lines_to_generate, 0)}
@@ -945,6 +954,7 @@
         {/if}
         <div class="row">
           <button disabled={jobId !== null} onclick={() => runJob(['publish', slug!])}>Publish</button>
+          <button disabled={jobId !== null} onclick={exportForPhone} title="One file with the episodes, their text and chapters for the podcastz app on the phone">Export for phone…</button>
           <button onclick={() => openPath(projectDir + '\\audio')}>Audio folder</button>
         </div>
       {:else}

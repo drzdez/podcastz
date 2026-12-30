@@ -94,7 +94,7 @@ def manifest(p, md, wavs):
         if item['type'] == 'chapter':
             start = lines[item['next_line'] - 1]['start'] if item['next_line'] <= len(lines) else round(t, 2)
             chapters.append({'title': item['title'], 'start': start, 'first_line': item['next_line']})
-    return {'episode': md[:-3], 'title': p.title(md), 'duration': round(t, 2), 'chapters': chapters, 'lines': lines,
+    return {'schema': 1, 'episode': md[:-3], 'title': p.title(md), 'duration': round(t, 2), 'chapters': chapters, 'lines': lines,
             'production': production(p, md, t)}
 
 

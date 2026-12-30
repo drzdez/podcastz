@@ -2,6 +2,13 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.23 – 2026-12-30
+
+- **Fixed: the voice model and voices you choose stay chosen.** In 0.1.22 and earlier the page went back to the saved choice after a few seconds, so another model could hardly be picked.
+- When a model has no key, the *Audio* tab says so in place of the empty voice lists, with buttons to add the key or to use a model you have a key for.
+- **Export for phone** in the *Audio* tab (`podcastz pack`): the whole podcast in one ZIP with the recordings, texts and chapters. Sources, notes, voices and prices stay out. The podcastz app for Android that will open it is in preparation.
+- The formats of the ZIP and of the episode manifest are described in `schemas/`.
+
 ## 0.1.22 – 2026-12-30
 
 - **Fixed: *Start* of the AI session ended with "Windows cannot find podcastz-…"** when the app had been started by the installer. The app now finds Windows Terminal in that case too, and without Windows Terminal it opens a plain PowerShell window.

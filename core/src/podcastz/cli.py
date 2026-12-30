@@ -18,6 +18,7 @@ Audio
   podcastz verify <project> [-e 01] [--all] [--yes]   find lines where the voice left out words (local, free)
   podcastz redo <project> -e 01 --line 5 | --faulty [--yes]   generate single lines again (paid)
   podcastz mix <project> [-e 01] [--out DIR] | publish <project> | prune <project> [--yes]
+  podcastz pack <project> [-e 01] [--out FILE]   one ZIP with the episodes, their text and chapters for the phone app
   podcastz recordings status|backup|restore <project>   second copy of the recordings (folder or S3 storage)
   podcastz recordings config [--folder DIR | --s3 --bucket B ... | --together | --none] | set-keys | delete-keys | test
   podcastz key status | set <provider> | delete <provider> | test <provider>
@@ -39,7 +40,7 @@ import shutil
 import subprocess
 import sys
 
-from . import PodcastzError, __version__, notes, recordings, secrets_store, sources, storage, verify, voices
+from . import PodcastzError, __version__, notes, package, recordings, secrets_store, sources, storage, verify, voices
 from . import workspace as wsmod
 from .audio import ENCODING, duration, mix, mix_episode, segments_sha
 from .check import check_project
@@ -786,6 +787,17 @@ def cmd_publish(a):
         {'event': 'published', 'target': target, 'copied': copied})
 
 
+def cmd_pack(a):
+    p = Project(a.project)
+    r = package.pack(p, a.out, a.episode)
+    text = [f'{r["file"]} ({r["bytes"] / 1e6:.1f} MB, {len(r["episodes"])} episodes)']
+    if r['missing']:
+        text.append(f'without audio, left out: {", ".join(r["missing"])}')
+    if r['untimed']:
+        text.append(f'without text and chapters (run podcastz mix): {", ".join(r["untimed"])}')
+    say('\n'.join(text), {'event': 'packed', **r})
+
+
 def cmd_prune(a):
     p = Project(a.project)
     used = {os.path.normcase(s) for md in p.episodes() for *_, s in p.plan(md)}
@@ -1181,6 +1193,8 @@ def main(argv=None):
     s = cmd('mix', cmd_mix, episodes=True)
     s.add_argument('--out', help='output directory instead of audio/')
     cmd('publish', cmd_publish)
+    s = cmd('pack', cmd_pack, episodes=True)
+    s.add_argument('--out', metavar='FILE', help='the ZIP to write (default <project>/delivery/<slug>.podcast.zip)')
     s = cmd('prune', cmd_prune)
     s.add_argument('--yes', action='store_true')
     s = cmd('key', cmd_key, project=False)

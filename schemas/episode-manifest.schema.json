@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/drzdez/podcastz/main/schemas/episode-manifest.schema.json",
+  "title": "podcastz episode manifest",
+  "description": "Times of chapters and replicas of one episode (audio/NN-slug.json), written by podcastz build and read by players. Times are seconds from the start. Readers ignore fields they do not know; a missing schema means 1.",
+  "type": "object",
+  "required": ["episode", "title", "duration", "chapters", "lines"],
+  "properties": {
+    "schema": { "const": 1 },
+    "episode": { "type": "string", "minLength": 1, "description": "NN-slug, the id of the episode in its podcast" },
+    "title": { "type": "string" },
+    "duration": { "type": "number", "minimum": 0 },
+    "chapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title", "start", "first_line"],
+        "properties": {
+          "title": { "type": "string" },
+          "start": { "type": "number", "minimum": 0 },
+          "first_line": { "type": "integer", "minimum": 1, "description": "index of the first replica of the chapter" }
+        }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["index", "speaker", "start", "end", "text"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 1 },
+          "speaker": { "type": "string" },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "production": { "type": "object", "description": "how the audio was made; not in packages for players" }
+  }
+}
