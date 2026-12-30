@@ -39,7 +39,8 @@ podcastz source read <project> s003          # the text of a source (or a file n
 `work/plan.md`:
 - the episodes, each with a one-line goal ("after this the listener understands …");
 - what each episode explains, in order, and how it builds on the previous one;
-- the guest role for each episode (for example "data specialist", "software architect");
+- the order: required episodes first, optional ones (background, history, extra detail) after them in one block, so the listener can stop at the boundary; the number is spoken in the audio, so the order is settled here;
+- the guest role for each episode (for example "data specialist", "software architect"), the same role for the same subject area;
 - target length per episode from the brief, and the characters it implies (`podcastz quote` gives characters per hour for the language and model);
 - open questions and gaps in the sources.
 

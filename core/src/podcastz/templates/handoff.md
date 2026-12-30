@@ -25,8 +25,8 @@ One file per episode: `text/NN-slug.md` (`01-introduction.md`, `02-…`).
 ```
 # Episode 01 – How DNS works
 
-## Names and addresses
-MODERATOR: Welcome. Today we look at how a name becomes an address.
+## Introduction
+MODERATOR: Episode one: How DNS works. You will learn how a name becomes an address.
 GUEST: Every device on the internet is reached by a number, the IP address.
 
 ## The lookup
@@ -35,7 +35,8 @@ MODERATOR: So what happens when I type a name into the browser?
 
 - The first line is `# Episode NN – Title`; `## Chapter` lines are chapter marks (not spoken; the app and the timing manifest show them).
 - Every other non-empty line is `SPEAKER: text`, one line per replica, speakers as in `podcast.json`.
-- Write for the ear: no URLs, no markup, abbreviations and numbers written the way they should be spoken, short sentences. About 700–800 characters make one audio minute.
+- Structure: the moderator opens with the episode number, title and what the listener will learn; then chapters with one question each, a short summary chapter, and the number and title again as the last replica. No greetings, guest introduction or goodbyes. More in the podcast's `AGENTS.md`.
+- Write for the ear: no URLs, no markup, abbreviations and numbers written the way they should be spoken, short sentences. About 650–800 characters make one audio minute.
 - HTML comments (`<!-- … -->`) are ignored; use them for your own notes.
 - Facts come from your sources; keep them in `sources/` or wherever your project keeps them.
 

@@ -25,7 +25,7 @@ Ask a few questions at a time until you can write `BRIEF.md`: topic and what the
 
 ## 2. Research
 
-Use the `research` skill: sources with provenance in `sources/`, conflicts noted, a plan in `work/plan.md`. Show the plan (episodes and what each explains) and get the user's OK.
+Use the `research` skill: sources with provenance in `sources/`, conflicts noted, a plan in `work/plan.md`. Show the plan (episodes, their order and what each explains) and get the user's OK; the episode number is spoken in the audio, so changing the order later costs money.
 
 ## 3. Script
 

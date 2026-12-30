@@ -2,6 +2,12 @@
 
 Release notes of podcastz, newest first. The desktop app shows the entry of a new version once after an install or update, and all of them in Help; the same text is the body of the GitHub Release. Every version heading is `## <version> – <YYYY-MM-DD>`.
 
+## 0.1.20 – 2026-12-30
+
+- **A tested structure for learning podcasts.** Scripts now open with the episode number, title and what you will learn, go straight to the topic, take one question per chapter (explanation, everyday example, exact rule, typical trap), and end with a short summary and the number and title again. Greetings, guest introductions and goodbyes are left out: in a series played in a row they only delay the content. Another form is used when you ask for it in the interview.
+- The order of episodes is agreed in the plan, required episodes first and optional ones after them, because the number is spoken and changing it later costs money. The review checks the structure too.
+- The structure is in the skills of the podcastz plugin (0.3.9; update the plugin in Claude Code) and in the `AGENTS.md` of new podcasts for other AI tools.
+
 ## 0.1.19 – 2026-12-30
 
 - **Each podcast has its own AI session.** *Start* in an open podcast opens the session in a new window, in the folder of that podcast, so topics and sources of different podcasts do not mix. *Continue* goes on with the earlier conversation of that podcast, *Show* brings its window to the front, and the list of podcasts shows where a session is running.

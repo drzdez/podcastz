@@ -40,7 +40,7 @@ Write `BRIEF.md`, set `title` and `language` in `podcast.json`, and confirm the 
 
 ## 3. Script (stage `script`)
 
-Two speakers from `podcast.json` (default `MODERATOR` asks on behalf of the listener and summarises; `GUEST` is an expert introduced by role, no invented names). Natural conversation, not a lecture. Every factual claim must come from `sources/`; if unsure, say so carefully or leave it out.
+Two speakers from `podcast.json` (default `MODERATOR` asks on behalf of the listener and summarises; `GUEST` is an expert whose role follows from the topic, no invented names). Natural conversation, not a lecture. Every factual claim must come from `sources/`; if unsure, say so carefully or leave it out.
 
 **Format** (the app parses it; `podcastz check` enforces it):
 
@@ -55,8 +55,17 @@ GUEST: Another replica. Two to five sentences, longer explanations are fine.
 - Only `SPEAKER: text` lines after the two header lines. No headings, lists, tables, notes, markdown, URLs or brackets between or inside replicas.
 - Optional chapters: a line `## Chapter title` between replicas marks where a chapter starts. It is not spoken; the app writes chapter and replica start times to `audio/NN-slug.json` so players or other apps can jump to them.
 - Text is read by text-to-speech: expand abbreviations on first use, write numbers, versions and codes the way they should be spoken, avoid symbols such as arrows, slashes and `§`.
-- Each episode opens with what it covers and how it connects to the previous one, and ends with a short summary.
-- Plan about 700 to 800 characters of replicas per minute of audio (it varies by language and voice); check the length against the brief.
+- Plan about 650 to 800 characters of replicas per minute of audio (it varies by language and voice); check the length against the brief.
+
+**Structure of an episode** (unless the brief asks for another form):
+
+1. Opening, one replica of the moderator: the episode number and title ("Episode eight: …"), then in one to three sentences what the listener will learn. A podcast with a single episode says only the title.
+2. The guest's first reply goes straight to the topic: a common mistake, a surprise, or a short overview.
+3. Content chapters, usually 4 to 12, one question or concept each: plain explanation, everyday example, exact rule or number, typical trap.
+4. A summary chapter: two to five replicas by both voices, only what was already explained.
+5. Closing, the last replica, by the moderator: the number and title again ("That was episode eight: …"). Nothing after it.
+
+No greetings, guest introduction, thanks or goodbyes. The spoken number equals the file name; settle the order before the audio is made, required episodes first, optional ones after them.
 
 Drafts go to `work/`, finals to `text/`.
 
