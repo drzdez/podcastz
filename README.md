@@ -24,10 +24,10 @@ The skills (`setup`, `prepare`, `research`, `script`, `review`, `audio`) are des
 
 ## Desktop app (early)
 
-`app/` is a Tauri 2 app (Rust + Svelte 5 + TypeScript) for a **workspace**: a folder with your podcasts, where your AI session runs with the podcastz plugin. It shows the projects and their stage, lets you approve or reject sources, leave requests for the AI session, start or show that session, check scripts, see the price and generate, sample and publish audio, and store your TTS keys (Settings).
+`app/` is a Tauri 2 app (Rust + Svelte 5 + TypeScript) for a **workspace**: a folder with your podcasts. Each podcast has its own AI session, which runs in the podcast's folder with the podcastz plugin. It shows the projects and their stage, lets you approve or reject sources, leave requests for the AI session, start or show the session of a podcast, check scripts, see the price and generate, sample and publish audio, and store your TTS keys (Settings).
 
 ```sh
-podcastz workspace init <folder>      # once: marker, runtime folder, plugin enabled for sessions started there
+podcastz workspace init <folder>      # once: marker, runtime folder, plugin enabled
 cd app && npm install && npm run tauri dev
 ```
 

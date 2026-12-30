@@ -11,25 +11,25 @@ Status: draft, 2026-10-07.
 - **Audio is the app's job.** TTS costs money, so the app shows the price and asks before generating. Generation is deterministic, cached by content and repeatable.
 - **Generic and open.** No personal data, keys, voices from a private account or employer content in the repository. Podcast projects live outside the repo in a user-chosen data folder.
 
-## 1a. Workspace: what the app sees and where the skills live (2026-11-02)
+## 1a. Workspace: what the app sees and where the skills live (2026-11-02, sessions per podcast 2026-12-30)
 
-In practice one AI session works on many podcasts at once (a production repository with one folder per podcast). So the unit the app opens is a **workspace**, not a single project:
+The unit the app opens is a **workspace** with one folder per podcast (for example a production repository). Each podcast has its **own AI session**, started in the podcast's folder; one session over all podcasts mixed their topics and sources. A session started in the workspace folder itself still works, the app only does not offer it:
 
 ```
 <workspace>/                       e.g. a private repository with your podcasts
   podcastz.workspace.json          marker + settings (projects folder, defaults)
-  .claude/settings.json            enables the podcastz plugin for every session started here
+  .claude/settings.json            enables the podcastz plugin for a session started here
   .podcastz/                       runtime files, gitignored
-    session.json                   the AI session as reported by the plugin hooks
+    session.json                   a session started in this folder, as reported by the plugin hooks
     app.json                       the running app (local URL + token), written by the app
     requests/<id>.json             requests from the app to the session
   <slug>/                          one folder per podcast (podcast.json, sources/, text/, work/, audio/, cache/)
 ```
 
-- `podcastz workspace init <dir>` creates the marker, `.podcastz/` with its `.gitignore`, and project-scoped plugin settings, so the skills are available to any session started in the workspace.
-- **The app knows the session**: plugin hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`) call `podcastz hook …`, which writes `.podcastz/session.json` (session id, client, state `busy`/`idle`/`ended`, current project, time). The app shows it and offers *Open AI session* (focus or `claude --continue` in the workspace, §5).
+- `podcastz workspace init <dir>` creates the marker, `.podcastz/` with its `.gitignore`, and project-scoped plugin settings, and `podcastz new` (or `podcastz workspace session <slug>` for an older podcast) writes the same plugin settings into the podcast's folder, because Claude Code reads `.claude/settings.json` only from the folder it starts in.
+- **The app knows the session**: plugin hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`) call `podcastz hook …`, which writes `<slug>/.podcastz/session.json` (session id, client, state `busy`/`idle`/`ended`, current project, time). The app shows it and offers *Open AI session* (focus or `claude --continue` in the podcast's folder, §5).
 - **The session knows the app**: the app writes `.podcastz/app.json` while it runs. Skills call `podcastz app notify|show`, which reach the app if it runs and do nothing otherwise, so the console workflow keeps working without the app.
-- **The app asks the session**: buttons such as *Find more sources on…*, *Re-check this source*, *Shorten episode 2* write `.podcastz/requests/<id>.json`. The plugin's `SessionStart` and `UserPromptSubmit` hooks put pending requests into the session's context, and the app focuses the session window; the session handles them and marks them done with `podcastz request done <id>`. Nothing is typed into the terminal on the user's behalf.
+- **The app asks the session**: buttons such as *Find more sources on…*, *Re-check this source*, *Shorten episode 2* write `.podcastz/requests/<id>.json`. The plugin's `SessionStart` and `UserPromptSubmit` hooks put the pending requests of that podcast into its session's context, and the app focuses the session window; the session handles them and marks them done with `podcastz request done <id>`. Nothing is typed into the terminal on the user's behalf.
 - **Sources are curated together**: `sources/index.json` in each project lists every source (title, origin, file, who added it, status `proposed` / `approved` / `rejected`, note). The `research` skill adds proposals with `podcastz source add`; the user approves, rejects or adds sources in the app (or tells the session); the `script` and `review` skills use approved sources only.
 
 ## 2. Components

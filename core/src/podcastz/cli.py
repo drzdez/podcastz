@@ -111,8 +111,11 @@ def cmd_new(a):
         path = os.path.join(ws.projects_dir if ws else data_home(), a.folder)
     speakers = [s.strip().upper() for s in a.speakers.split(',') if s.strip()] if a.speakers else None
     p = create(path, title=a.title, language_code=a.language, model=a.model, **({'speakers': speakers} if speakers else {}))
+    ws = wsmod.find(p.dir)
+    if ws and ws.project_of(p.dir) == p.slug:
+        ws.enable_plugin(p.slug)
     emit('project', p, 'created')
-    say(f'Created {p.dir}\nNext: open your AI session in the workspace or project folder and run /podcastz:prepare '
+    say(f'Created {p.dir}\nNext: start your AI session in that folder and run /podcastz:prepare '
         f'(or ask it to follow AGENTS.md).', {'project': p.slug, 'dir': p.dir})
 
 
@@ -955,7 +958,8 @@ def cmd_workspace(a):
         ws = wsmod.init(a.dir or os.getcwd(), a.marketplace)
         say(f'Workspace ready: {ws.dir}\n'
             f'- {wsmod.MARKER}, .podcastz/ (gitignored runtime files), .claude/settings.json enables the podcastz plugin\n'
-            f'- start your AI session here (e.g. `claude`), trust the folder and accept the plugin, then /podcastz:prepare',
+            f'- create a podcast with `podcastz new <name>`, start your AI session in its folder (e.g. `claude`), '
+            f'trust the folder and accept the plugin, then /podcastz:prepare',
             {'workspace': ws.dir})
         return
     if a.action in ('git', 'place'):
@@ -963,7 +967,15 @@ def cmd_workspace(a):
         return say({'git': f'Git repository {st.get("root")}, remote {st.get("remote_url") or "none"}', 'synced': f'Synchronised by {st["service"]}',
                     'local': 'On this computer only'}[st['kind']], st)
     ws = need_ws()
-    projects = [project_summary(Project(os.path.join(ws.projects_dir, slug))) for slug in ws.projects()]
+    if a.action == 'session':
+        slug = ws.project_of(os.path.abspath(a.dir or os.getcwd()))
+        if not slug:
+            raise PodcastzError(f'Not a podcast of the workspace {ws.dir}: {a.dir or os.getcwd()}')
+        changed = ws.enable_plugin(slug)
+        return say(f'{slug}: the podcastz plugin is enabled for AI sessions started in its folder',
+                   {'project': slug, 'changed': changed, 'session': ws.session(slug)})
+    projects = [{**project_summary(Project(os.path.join(ws.projects_dir, slug))), 'session': ws.session(slug)}
+                for slug in ws.projects()]
     st = {'workspace': ws.dir, 'projects_dir': ws.projects_dir, 'repo': repo_of(ws.dir), 'projects': projects,
           'session': ws.session(), 'app': ws.app(),
           'requests': ws.requests()}
@@ -972,12 +984,14 @@ def cmd_workspace(a):
         return
     print(f'Workspace {ws.dir}')
     s = st['session']
-    print(f'AI session: {s["state"] + " (" + s.get("updated", "") + ")" if s else "none reported"}')
+    if s:
+        print(f'AI session in this folder: {s["state"]} ({s.get("updated", "")})')
     for pr in projects:
         print(f'  {pr["slug"]:30} {pr["state"].get("stage", "-"):10} {pr["episodes"]} ep, '
-              f'sources {pr["sources"]["approved"]} approved / {pr["sources"]["proposed"]} proposed')
+              f'sources {pr["sources"]["approved"]} approved / {pr["sources"]["proposed"]} proposed, '
+              f'AI session {pr["session"]["state"] if pr["session"] else "not started"}')
     if st['requests']:
-        print(f'{len(st["requests"])} pending requests for the session')
+        print(f'{len(st["requests"])} pending requests for the AI sessions')
 
 
 def cmd_request(a):
@@ -1023,12 +1037,12 @@ def cmd_hook(a):
         if not ws:
             return 0
         state = {'session-start': 'idle', 'prompt': 'busy', 'stop': 'idle', 'session-end': 'ended'}[a.event]
-        ws.set_session(session_id=data.get('session_id'), client='claude-code', state=state,
-                       cwd=data.get('cwd'), transcript=data.get('transcript_path'),
-                       project=ws.project_of(data.get('cwd') or ws.dir))
-        ws.emit('session', state)
+        slug = ws.session_home(data.get('session_id'), data.get('cwd'))
+        ws.set_session(slug, session_id=data.get('session_id'), client='claude-code', state=state,
+                       cwd=data.get('cwd'), transcript=data.get('transcript_path'), project=slug)
+        ws.emit('session', state, slug)
         if a.event in ('session-start', 'prompt'):
-            text = wsmod.pending_requests_text(ws)
+            text = wsmod.pending_requests_text(ws, slug)
             if text:
                 print(text)
     except Exception as e:  # a hook must never break the user's session
@@ -1136,7 +1150,7 @@ def main(argv=None):
     s.add_argument('action', choices=['status', 'set', 'delete', 'test'])
     s.add_argument('provider', nargs='?')
     s = cmd('workspace', cmd_workspace, project=False)
-    s.add_argument('action', choices=['init', 'status', 'git', 'place'])
+    s.add_argument('action', choices=['init', 'status', 'session', 'git', 'place'])
     s.add_argument('dir', nargs='?')
     s.add_argument('--remote', metavar='URL', help='git: address of the remote repository')
     s.add_argument('--marketplace', default=wsmod.DEFAULT_MARKETPLACE,

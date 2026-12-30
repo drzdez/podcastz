@@ -40,7 +40,7 @@ Other AI tools can follow the `AGENTS.md` that every project contains; they get 
 
 ## 4. A workspace for your podcasts
 
-A workspace is one folder that holds all your podcasts (one subfolder each). Your AI session runs there, and the app opens it.
+A workspace is one folder that holds all your podcasts (one subfolder each). The app opens it. Each podcast has its own AI session, which runs in the podcast's subfolder.
 
 In the app: *Podcasts → Start a new podcast → My podcast*, write a name and press *Create*. The app offers your default place (set in *Settings → Place for my podcasts*; `Podcasts` in your home folder until you set one), or pick another one; it prepares the folder, creates the podcast and offers to start the AI session, which interviews you. *For another project or person* gives a prompt to copy instead: the podcast is then kept and prepared in that project. Without the app:
 
@@ -48,7 +48,7 @@ In the app: *Podcasts → Start a new podcast → My podcast*, write a name and 
 podcastz workspace init ~/Podcasts
 ```
 
-This adds `podcastz.workspace.json`, a `.podcastz/` folder for runtime files (ignored by git), and `.claude/settings.json`, which enables the plugin for every Claude Code session started in the folder.
+This adds `podcastz.workspace.json`, a `.podcastz/` folder for runtime files (ignored by git), and `.claude/settings.json`, which enables the plugin for Claude Code. `podcastz new <name>` creates a podcast there with its own `.claude/settings.json`, because Claude Code reads these settings only from the folder it starts in (for a podcast made by an older version: `podcastz workspace session <name>`; the app does it by itself).
 
 ### Keep your podcasts safe
 
@@ -115,7 +115,7 @@ Choose your workspace folder on the first page. Installers with automatic update
 
 ## 7. Your first podcast
 
-In the workspace, start Claude Code (`claude`, or *Start* in the app) and run:
+Open the podcast in the app and press *Start*, or start Claude Code (`claude`) in the podcast's folder, and run (the app does it for you):
 
 ```
 /podcastz:prepare

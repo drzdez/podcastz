@@ -1,21 +1,22 @@
 # How the data flows
 
-The AI session and the podcastz machinery never talk to each other directly. They share **files in the workspace**: the session prepares the content, the CLI and the app turn it into audio. Everything a podcast is made of stays in its own project folder, so you can see what it was made from and delete it completely.
+The AI session and the podcastz machinery never talk to each other directly. Each podcast has its own AI session, which runs in the folder of that podcast, so topics and sources of different podcasts do not mix. The session and podcastz share **files**: the session prepares the content, the CLI and the app turn it into audio. Everything a podcast is made of stays in its own project folder, so you can see what it was made from and delete it completely.
 
 ```
 <workspace>/
   podcastz.workspace.json        marks the workspace
-  .claude/settings.json          enables the podcastz plugin for sessions started here
+  .claude/settings.json          enables the podcastz plugin for a session started here
   .podcastz/                     runtime only (not committed)
-    session.json                 is the AI session running, busy or idle (plugin hooks)
     app.json                     the app is open
     events.jsonl                 change notices for the app
-    requests/<id>.json           your requests from the app to the session
+    requests/<id>.json           your requests from the app to the sessions
   how-dns-works/                 one podcast
     podcast.json                 title, language, speakers, voices, TTS model
     BRIEF.md                     what you want, written after the interview
     state.json                   stage: interview → research → script → review → ready
     AGENTS.md                    the method, for any AI tool
+    .claude/settings.json        enables the podcastz plugin for this podcast's session
+    .podcastz/session.json       is its AI session running, busy or idle (plugin hooks; not committed)
     sources/                     material, one file per source
     sources/index.json           the source list: proposed / approved / rejected
     work/                        plan, drafts, reviews
@@ -47,8 +48,8 @@ The AI session and the podcastz machinery never talk to each other directly. The
 
 ## Talking to the session from the app
 
-- *Start* or *Continue* opens your AI session in the workspace in a terminal window; *Show* brings it to the front.
-- *Leave request* (for example "find a primary source on DNSSEC") writes `.podcastz/requests/<id>.json`. With your next message in the session, the plugin puts the request into the session's context; the session handles it and marks it done. Nothing is typed into your terminal for you.
+- *Start* or *Continue* in an open podcast opens its AI session in a new PowerShell window, in the folder of the podcast; *Show* brings that window to the front. On macOS and Linux start the session in that folder yourself.
+- *Leave request* (for example "find a primary source on DNSSEC") writes `.podcastz/requests/<id>.json`. With your next message in the session of that podcast, or when you start it, the plugin puts the request into its context; the session handles it and marks it done. Nothing is typed into your terminal for you.
 - Approving or rejecting a source in the app changes `sources/index.json`; the session sees it the next time it reads the list.
 
 ## Changing a finished podcast

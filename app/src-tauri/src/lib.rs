@@ -1,5 +1,5 @@
 //! podcastz desktop shell: runs the `podcastz` CLI (the sidecar) per task and streams its JSON lines
-//! to the UI, launches the user's own AI session in the workspace, and marks the app as running in
+//! to the UI, launches the user's own AI session in a podcast's folder, and marks the app as running in
 //! `<workspace>/.podcastz/app.json` so the session's tools know the app is there.
 //! The app never calls a language model and never sees API key values (it passes them to the CLI on stdin).
 
@@ -441,24 +441,25 @@ async fn diagnostics() -> serde_json::Value {
     .unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }))
 }
 
-/// The first prompt of a session. The name goes into a shell command, so only a plain folder name passes.
-fn prepare_prompt(project: Option<&str>) -> Result<String, String> {
-    match project {
-        None => Ok("/podcastz:prepare".into()),
-        Some(p) if !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') =>
-            Ok(format!("/podcastz:prepare {p}")),
-        Some(p) => Err(format!("{p} is not a podcast name")),
-    }
+/// Name of the terminal window of a podcast's AI session: `podcastz-<folder>`, plain characters only.
+fn session_window(folder: &std::path::Path) -> String {
+    let name: String = folder.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+        .chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    format!("podcastz-{name}")
 }
 
-/// Open the user's AI session in the workspace: focus its terminal window, or start one
-/// (`continue_previous` → `claude --continue`, otherwise a new session with a first prompt,
-/// for one podcast when `project` names it).
+/// Open the AI session of one podcast in the podcast's folder, in a PowerShell window of its own: focus that
+/// window, or start the client there (`continue_previous` → `claude --continue`, otherwise a new session
+/// with a first prompt).
 #[tauri::command]
-fn open_session(workspace: String, focus_only: bool, continue_previous: bool, client: Option<String>,
-                project: Option<String>) -> Result<String, String> {
-    let prompt = prepare_prompt(project.as_deref())?;
-    let window = "podcastz";
+fn open_session(folder: String, focus_only: bool, continue_previous: bool, client: Option<String>) -> Result<String, String> {
+    let dir = std::path::Path::new(&folder);
+    if !dir.join("podcast.json").is_file() {
+        return Err(format!("{folder} is not a podcast folder"));
+    }
+    let window = session_window(dir);
+    let client = client.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "claude".into());
+    let command = if continue_previous { format!("{client} --continue") } else { format!("{client} '/podcastz:prepare'") };
     #[cfg(windows)]
     {
         let has_wt = Command::new("where").arg("wt.exe").creation_flags(CREATE_NO_WINDOW)
@@ -467,31 +468,27 @@ fn open_session(workspace: String, focus_only: bool, continue_previous: bool, cl
             if !has_wt {
                 return Err("Windows Terminal not found; switch to the session window yourself".into());
             }
-            Command::new("wt.exe").args(["-w", window, "focus-tab", "-t", "0"]).spawn().map_err(|e| e.to_string())?;
+            Command::new("wt.exe").args(["-w", &window, "focus-tab", "-t", "0"]).spawn().map_err(|e| e.to_string())?;
             return Ok("focused".into());
         }
-        let client = client.unwrap_or_else(|| "claude".into());
-        let command = if continue_previous {
-            format!("{client} --continue")
-        } else {
-            format!("{client} '{prompt}'")
-        };
         if has_wt {
+            // a bare `;` separates commands of wt
             Command::new("wt.exe")
-                .args(["-w", window, "new-tab", "--title", "podcastz AI session", "-d", &workspace,
-                       "powershell.exe", "-NoExit", "-Command", &command])
+                .args(["-w", &window, "new-tab", "--title", &window, "--suppressApplicationTitle",
+                       "-d", &folder.replace(';', "\\;"),
+                       "powershell.exe", "-NoExit", "-Command", &command.replace(';', "\\;")])
                 .spawn().map_err(|e| e.to_string())?;
         } else {
             Command::new("cmd.exe")
-                .args(["/c", "start", "podcastz AI session", "powershell.exe", "-NoExit", "-Command", &command])
-                .current_dir(&workspace).spawn().map_err(|e| e.to_string())?;
+                .args(["/c", "start", &window, "powershell.exe", "-NoExit", "-Command", &command])
+                .current_dir(dir).spawn().map_err(|e| e.to_string())?;
         }
         Ok("started".into())
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, focus_only, continue_previous, client, prompt);
-        Err(format!("Open a terminal in {workspace} and run `claude --continue` (automatic launch is Windows-only for now)"))
+        let _ = (window, focus_only);
+        Err(format!("Open a terminal in {folder} and run `{command}` (automatic launch is Windows-only for now)"))
     }
 }
 
@@ -550,12 +547,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn session_prompt_takes_only_plain_names() {
-        assert_eq!(prepare_prompt(None).unwrap(), "/podcastz:prepare");
-        assert_eq!(prepare_prompt(Some("how-dns-works")).unwrap(), "/podcastz:prepare how-dns-works");
-        for bad in ["", "a'; calc", "a b", "..", "a;b"] {
-            assert!(prepare_prompt(Some(bad)).is_err(), "{bad}");
-        }
+    fn each_podcast_has_its_own_session_window() {
+        let name = |p: &str| session_window(std::path::Path::new(p));
+        assert_eq!(name("podcasts/how-dns-works"), "podcastz-how-dns-works");
+        assert_eq!(name("podcasts/A b;c'"), "podcastz-a-b-c-");
     }
 
     #[test]

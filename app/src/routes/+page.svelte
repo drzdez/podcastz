@@ -67,7 +67,6 @@
   // podcast folders outside the workspace: podcastz works on them but does not manage their storage
   let externals = $state<ProjectSummary[]>([]);
   let newOpen = $state(false);
-  let promptCopied = $state(false);
   let loaded = $state(false);
   // scripts changed on disk (by the AI session or an editor) since the project was loaded
   interface EpisodeChange { episode: string; kind: 'changed' | 'new' | 'renumbered' | 'removed'; from?: string; lines: number[] }
@@ -132,7 +131,9 @@
   const projectDir = $derived(project?.dir ?? '');
   /** Where CLI commands for the selected project run: the workspace, or the folder itself for projects elsewhere. */
   const projCwd = $derived(project ? (project.external ? project.dir : status?.workspace ?? project.dir) : '');
-  const sessionAlive = $derived(!!status?.session && status.session.state !== 'ended');
+  // each own podcast has its AI session, which runs in the podcast's folder
+  const alive = (p: ProjectSummary | null) => !!p?.session && p.session.state !== 'ended';
+  const sessionAlive = $derived(alive(project));
 
   let refreshing = false;
   async function refresh() {
@@ -246,18 +247,14 @@
     } catch (e) { return String((e as Error).message ?? e); }
   }
 
-  /** What the AI session is asked to do with a podcast that has no scripts yet. */
-  const prepareCommand = $derived(project ? `/podcastz:prepare ${project.slug}` : '');
-  async function copyPrepare() {
-    try { await navigator.clipboard.writeText(prepareCommand); promptCopied = true; setTimeout(() => (promptCopied = false), 3000); }
-    catch { notice = `Write this in the AI session: ${prepareCommand}`; }
-  }
-  async function startInterview() {
-    if (!status || !project) return;
+  /** The AI session of a podcast: show its window, or start it there (its conversation goes on when there is one). */
+  async function session(p: ProjectSummary, focusOnly: boolean) {
     try {
-      await openSession(status.workspace, false, false, client, project.slug);
-      notice = 'The AI session started in a terminal window. Answer its questions there; sources and scripts appear here.';
-    } catch (e) { notice = String(e); }
+      if (!focusOnly) await cli(['workspace', 'session', p.dir], p.dir); // enables the plugin in that folder
+      const r = await openSession(p.dir, focusOnly, !!p.session?.resumable, client);
+      notice = r === 'focused' ? 'Switched to the window of the AI session.'
+        : `The AI session of "${p.title ?? p.slug}" started in a new window. Answer its questions there; sources and scripts appear here.`;
+    } catch (e) { notice = String((e as Error).message ?? e); }
   }
 
   async function loadExternals() {
@@ -297,14 +294,6 @@
     await setSetting('externalProjects', dirs);
     if (slug === dir) { slug = null; tab = 'workspace'; }
     await loadExternals();
-  }
-
-  async function session(focusOnly: boolean) {
-    if (!status) return;
-    try {
-      const r = await openSession(status.workspace, focusOnly, !!status.session, client);
-      notice = r === 'focused' ? 'Switched to the AI session window.' : 'AI session started in a terminal window.';
-    } catch (e) { notice = String(e); }
   }
 
   /** Notice script and source changes made outside the app: reload the views and say what changed. */
@@ -422,11 +411,12 @@
   });
 
   async function ask(text: string) {
-    if (!text.trim() || !status) return;
-    await cli(['request', 'add', '--text', text.trim(), ...(project && !project.external ? ['--project', project.slug] : [])], status.workspace);
+    if (!text.trim() || !status || !project || project.external) return;
+    await cli(['request', 'add', '--text', text.trim(), '--project', project.slug], status.workspace);
     requestText = '';
     await refresh();
-    notice = 'Request left for the AI session. It sees it with your next message there.';
+    notice = sessionAlive ? 'Request left for the AI session of this podcast. It sees it with your next message there.'
+      : 'Request left for the AI session of this podcast. It gets it when you start it.';
   }
 
   /** A finished episode shows as current at once; the exact numbers come from the estimate after the whole task. */
@@ -659,11 +649,11 @@
       <div class="session" title={tip(project.title ?? project.slug, project.dir, project.repo)}>
         Belongs to <strong>{project.repo?.name ?? 'another project'}</strong>; its AI session keeps the scripts
       </div>
-    {:else if status}
-      <div class="session" class:alive={sessionAlive}>
-        AI session: {status.session ? status.session.state : 'not started'}
-        {#if sessionAlive}<button onclick={() => session(true)}>Show</button>{/if}
-        <button onclick={() => session(false)}>{status.session ? 'Continue' : 'Start'}</button>
+    {:else if tab === 'project' && project}
+      <div class="session" class:alive={sessionAlive} title={`The AI session of this podcast runs in ${project.dir}`}>
+        AI session: {project.session ? project.session.state : 'not started'}
+        {#if sessionAlive}<button onclick={() => session(project!, true)}>Show</button>{/if}
+        <button onclick={() => session(project!, false)}>{project.session?.resumable ? 'Continue' : 'Start'}</button>
       </div>
     {/if}
   </header>
@@ -762,6 +752,7 @@
                     {#each STAGES as st}<span class:done={STAGES.indexOf(st) <= STAGES.indexOf(p.state.stage ?? 'interview')}>{st}</span>{/each}
                   </div>
                   <small>{p.state.message ?? ''}</small>
+                  {#if alive(p)}<br /><small class="running">AI session: {p.session!.state}</small>{/if}
                 </td>
                 <td>{p.episodes}</td>
                 <td>{p.sources.approved} approved<br /><small>{p.sources.proposed} to review</small></td>
@@ -773,13 +764,9 @@
             {/each}
           </tbody>
         </table>
-        <h3>Ask the AI session</h3>
-        <div class="row">
-          <input bind:value={requestText} placeholder="e.g. New podcast: how DNS works, 20 minutes, beginners" />
-          <button onclick={() => ask(requestText)}>Leave request</button>
-        </div>
         {#if status.requests.length}
-          <ul>{#each status.requests as r}<li>{r.text} <small>({r.project ?? 'workspace'}, pending)</small></li>{/each}</ul>
+          <h3>Requests waiting for the AI sessions</h3>
+          <ul>{#each status.requests as r}<li>{r.text} <small>({r.project ?? 'no podcast; for a session started in the podcasts folder'})</small></li>{/each}</ul>
         {/if}
       {/if}
 
@@ -822,14 +809,11 @@
             <p><strong>Next step: tell the AI session what the podcast should be about.</strong>
               It asks about the topic, length, language and sources, then finds sources for you to approve and writes the scripts. Then you make the audio here.</p>
             {#if sessionAlive}
-              <p>An AI session for your podcasts is running. Paste this there:</p>
-              <div class="row"><code>{prepareCommand}</code>
-                <button class="primary" onclick={copyPrepare}>{promptCopied ? '✓ Copied' : 'Copy'}</button>
-                <button onclick={startInterview}>Start another session instead</button></div>
+              <div class="row"><button class="primary" onclick={() => session(project!, true)}>Show the AI session</button>
+                <small>It is running in its own window.</small></div>
             {:else}
-              <div class="row"><button class="primary" onclick={startInterview}>Start the AI session</button>
-                <small>or paste <code>{prepareCommand}</code> into a session you have open in the podcasts folder</small>
-                <button onclick={copyPrepare}>{promptCopied ? '✓ Copied' : 'Copy'}</button></div>
+              <div class="row"><button class="primary" onclick={() => session(project!, false)}>{project.session?.resumable ? 'Continue in the AI session' : 'Start the AI session'}</button>
+                <small>It opens in a new window, in the folder of this podcast.</small></div>
             {/if}
           {/if}
         </div>
@@ -1014,8 +998,8 @@
         <label for="client">Command</label>
         <input id="client" bind:value={client} onchange={() => setSetting('client', client)} />
       </div>
-      <p><small>Started in the workspace in a Windows Terminal window named "podcastz": a new session gets
-        <code>/podcastz:prepare</code>, otherwise <code>--continue</code>. The app never talks to the model itself.</small></p>
+      <p><small>Each podcast has its own AI session, started in the folder of the podcast in its own terminal window: a new one gets
+        <code>/podcastz:prepare</code>, an earlier conversation goes on with <code>--continue</code>. The app never talks to the model itself.</small></p>
     </section>
   {:else if tab === 'help'}
     <Help {status} {workspace} {keys} {checking} {updateMsg} {autoCheck} {lastCheck}
@@ -1032,7 +1016,7 @@
   nav button { background: none; border: none; padding: 6px 10px; cursor: pointer; border-radius: 6px; }
   nav button.active { background: #dbe7fd; color: #1e4fa8; font-weight: 700; }
   .session { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 14px; color: #6b7280; }
-  .session.alive { color: #0a7a3d; }
+  .session.alive, .running { color: #0a7a3d; }
   section { max-width: 1100px; }
   .row { display: flex; gap: 8px; margin: 12px 0; align-items: center; }
   .row input { flex: 1; }

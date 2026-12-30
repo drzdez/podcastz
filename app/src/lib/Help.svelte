@@ -40,6 +40,9 @@
   }
 
   type Check = { name: string; ok: boolean | null; detail: string; fix?: string };
+  /** The AI session that reported last: of any podcast, or one started in the podcasts folder. */
+  const lastSession = $derived([status?.session, ...(status?.projects ?? []).map((p) => p.session)]
+    .filter((x) => !!x).sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''))[0] ?? null);
   const checks = $derived<Check[]>([
     {
       name: 'podcastz CLI',
@@ -67,9 +70,9 @@
     },
     {
       name: 'AI session with the podcastz plugin',
-      ok: status ? !!status.session : null,
-      detail: status?.session ? `last seen ${status.session.state}${status.session.updated ? ', ' + status.session.updated : ''}` : 'no session has reported yet',
-      fix: 'In Claude Code: /plugin marketplace add drzdez/podcastz, /plugin install podcastz@podcastz, then Start in the header (the plugin reports the session here)',
+      ok: status ? !!lastSession : null,
+      detail: lastSession ? `last seen ${lastSession.state}${lastSession.updated ? ', ' + lastSession.updated : ''}` : 'no session has reported yet',
+      fix: 'In Claude Code: /plugin marketplace add drzdez/podcastz, /plugin install podcastz@podcastz, then open a podcast and press Start in the header (the plugin reports the session here)',
     },
   ]);
 
@@ -108,7 +111,7 @@
     following <code>AGENTS.md</code>) prepares the content; this app shows it, takes your approvals and makes the audio.
     Both work on the same files in the workspace.</p>
   <ol>
-    <li><strong>Interview</strong> – <em>Start</em> the AI session (header). It asks what you want to understand, for whom,
+    <li><strong>Interview</strong> – open the podcast and <em>Start</em> its AI session (header). It runs in the folder of that podcast, so each podcast has its own. It asks what you want to understand, for whom,
       how long and in which language, and writes <code>BRIEF.md</code>.</li>
     <li><strong>Research</strong> – the session collects sources and lists them as <em>proposed</em>. Approve or reject them in the
       podcast's tab; only approved sources are used.</li>
@@ -117,8 +120,8 @@
     <li><strong>Audio</strong> – see the price, confirm, <em>Generate audio</em>; only lines not generated before cost money. Then <em>Publish</em>
       copies the episodes to your sync folder.</li>
   </ol>
-  <p>Anything else for the session (a new podcast, a better source, a shorter episode): type it under
-    <em>Ask the AI session</em>. The session picks it up with your next message there and marks it done.</p>
+  <p>Anything else for the session (a better source, a shorter episode): leave a request in the
+    <em>Sources</em> tab of the podcast. The session picks it up with your next message there and marks it done.</p>
   <p><strong>Keep your podcasts safe:</strong> texts and sources in a Git repository, where each podcast gets <em>Push…</em> and
     <em>Save a version…</em>, and recordings copied to a backed-up folder or S3 storage; or everything in one synchronised folder such as OneDrive.
     Set it in <em>Settings → Where podcasts are kept</em>.

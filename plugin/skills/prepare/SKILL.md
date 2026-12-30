@@ -9,10 +9,11 @@ You guide the user from an idea to reviewed, TTS-ready scripts. The user wants t
 
 ## 0. Find or create the project
 
+- Usually you run in the **folder of one podcast** (it contains `podcast.json`): this session belongs to that podcast. Work only on it; for another podcast the user opens its own session (the app: open the podcast, *Start*).
 - A name given with the command (`/podcastz:prepare <name>`) is a project in the workspace, usually just created in the app from its name only: the title is set, everything else comes from the interview.
-- Usually you run in a **workspace** (a folder with `podcastz.workspace.json` holding many podcasts, one subfolder each). `podcastz workspace status` lists the projects, their stage and pending requests. A project folder contains `podcast.json`; if the user names another folder, work there by path.
-- No project yet: agree on a name (lowercase kebab-case) and run `podcastz new <slug>` inside the workspace (add `--language <code>` if already known). This creates `podcast.json`, `state.json`, `BRIEF.md`, `AGENTS.md` and the folders.
-- No workspace yet and the user wants the app to see their podcasts: `podcastz workspace init <dir>` (it also enables this plugin for sessions started there).
+- Or you run in a **workspace** (a folder with `podcastz.workspace.json` holding many podcasts, one subfolder each). `podcastz workspace status` lists the projects, their stage and pending requests. A project folder contains `podcast.json`; if the user names another folder, work there by path.
+- No project yet: agree on a name (lowercase kebab-case) and run `podcastz new <slug>` in the workspace (add `--language <code>` if already known). This creates `podcast.json`, `state.json`, `BRIEF.md`, `AGENTS.md` and the folders.
+- No workspace yet and the user wants the app to see their podcasts: `podcastz workspace init <dir>` (it also enables this plugin there; `podcastz new` does so in the podcast's folder).
 - If `podcastz` is not on PATH, or there is no workspace yet, run the `setup` skill first.
 - Read `state.json` and continue from its stage instead of starting over. Read `AGENTS.md` if present; the project may add its own rules (for example HTML comments the project's own pipeline reads - leave them intact).
 
@@ -41,7 +42,7 @@ Run `podcastz check <project>` and fix all errors; fix warnings where reasonable
 ## Working with the podcastz app
 
 The app shows the workspace live (projects, stages, sources, scripts, the session state) and is where the user approves sources and pays for audio. It never talks to the model; you and the app share the files.
-- The plugin hooks report this session to the app and, at session start and with each user message, add **requests the user left in the app** to your context (for example "find a source on X for project Y"). Handle them like user requests, then run `podcastz request done <id> -m "<what you did>"`.
+- The plugin hooks report this session to the app and, at session start and with each user message, add **requests the user left in the app** for this podcast to your context (for example "find a source on X for project Y"). Handle them like user requests, then run `podcastz request done <id> -m "<what you did>"`.
 - Tell the app about progress that is not a file change with `podcastz app notify "<message>" --project <slug>` (harmless when the app is closed).
 - Sources the user rejected in the app are not used; sources they added appear in `sources/index.json` with `added_by: user`.
 

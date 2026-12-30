@@ -52,6 +52,54 @@ def test_hooks_report_session_and_requests(ws, monkeypatch, capsys):
     assert events[-1]['kind'] == 'session'
 
 
+def test_each_podcast_has_its_own_session(ws, monkeypatch, capsys):
+    monkeypatch.chdir(ws.dir)
+    for slug in ('how-dns-works', 'quiet-hour'):
+        assert main(['--json', 'new', slug]) == 0
+        own = json.load(open(ws.path(slug, '.claude', 'settings.json'), encoding='utf-8'))
+        assert own['enabledPlugins']['podcastz@podcastz'] is True
+        assert own['extraKnownMarketplaces']['podcastz']['source']['repo'] == 'drzdez/podcastz'
+    dns = ws.add_request('Find a source on DNSSEC', project='how-dns-works')
+    hour = ws.add_request('Shorter, please', project='quiet-hour')
+    general = ws.add_request('A new podcast on tides')
+    capsys.readouterr()
+
+    def hook(event, sid, cwd):
+        monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps({'session_id': sid, 'cwd': cwd, 'transcript_path': __file__})))
+        assert main(['hook', event]) == 0
+        return capsys.readouterr().out
+
+    seen = hook('session-start', 'a', ws.path('how-dns-works'))
+    assert dns['id'] in seen and hour['id'] not in seen and general['id'] not in seen
+    seen = hook('session-start', 'w', ws.dir)  # a session over all: not what a podcast's own session handles
+    assert dns['id'] not in seen and hour['id'] in seen and general['id'] in seen
+    hook('prompt', 'a', ws.path('quiet-hour'))  # it changed its folder and still belongs to its podcast
+    assert ws.session('how-dns-works')['state'] == 'busy' and ws.session('how-dns-works')['resumable']
+    assert ws.session('quiet-hour') is None and ws.session()['state'] == 'idle'
+    hook('session-start', 'b', ws.path('how-dns-works', 'sources'))
+    hook('session-end', 'a', ws.path('how-dns-works'))  # the older one ended, the newer goes on
+    assert ws.session('how-dns-works')['session_id'] == 'b' and ws.session('how-dns-works')['state'] == 'idle'
+    main(['--json', 'workspace', 'status'])
+    st = {p['slug']: p['session'] for p in json.loads(capsys.readouterr().out)['projects']}
+    assert st['how-dns-works']['state'] == 'idle' and st['quiet-hour'] is None
+
+
+def test_plugin_enabled_for_an_older_podcast(ws, monkeypatch, capsys):
+    p = create(ws.path('how-dns-works'))
+    os.makedirs(p.path('.claude'))
+    json.dump({'permissions': {'allow': ['Bash(ls)']}}, open(p.path('.claude', 'settings.json'), 'w'))
+    monkeypatch.chdir(ws.dir)
+    assert main(['--json', 'workspace', 'session', p.dir]) == 0
+    assert json.loads(capsys.readouterr().out)['changed'] is True
+    own = json.load(open(p.path('.claude', 'settings.json'), encoding='utf-8'))
+    assert own['permissions'] == {'allow': ['Bash(ls)']} and own['enabledPlugins']['podcastz@podcastz'] is True
+    own['enabledPlugins']['podcastz@podcastz'] = False  # the user's choice stays
+    json.dump(own, open(p.path('.claude', 'settings.json'), 'w'))
+    main(['--json', 'workspace', 'session', p.dir])
+    assert json.loads(capsys.readouterr().out)['changed'] is False
+    assert main(['--json', 'workspace', 'session', ws.dir]) == 2
+
+
 def test_hook_outside_workspace_is_silent(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps({'cwd': str(tmp_path)})))
     assert main(['hook', 'prompt']) == 0

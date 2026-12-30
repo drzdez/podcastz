@@ -9,8 +9,10 @@ export interface RepoInfo { name: string; root: string; about: string }
 export interface ProjectSummary {
   slug: string; dir: string; owner?: 'own' | 'client'; repo?: RepoInfo | null; title?: string; language?: string | null; state: ProjectState; episodes: number;
   sources: { proposed: number; approved: number; rejected: number };
+  /** The AI session of this podcast (only in `workspace status`). */
+  session?: SessionInfo | null;
 }
-export interface SessionInfo { state: 'idle' | 'busy' | 'ended'; updated?: string; project?: string | null; session_id?: string }
+export interface SessionInfo { state: 'idle' | 'busy' | 'ended'; updated?: string; project?: string | null; session_id?: string; /** Its conversation is there to continue. */ resumable?: boolean }
 export interface Request { id: string; project?: string | null; text: string; status: string; created: string; result?: string }
 export interface WorkspaceStatus {
   workspace: string; projects_dir: string; repo?: RepoInfo | null; projects: ProjectSummary[]; session: SessionInfo | null; app: unknown; requests: Request[];
@@ -163,8 +165,9 @@ export const DOCS = {
   releases: `${REPO_URL}/releases`,
 };
 export const setWorkspace = (workspace: string | null) => invoke('set_workspace', { workspace });
-export const openSession = (workspace: string, focusOnly: boolean, continuePrevious: boolean, client?: string, project?: string) =>
-  invoke<string>('open_session', { workspace, focusOnly, continuePrevious, client: client ?? null, project: project ?? null });
+/** Show, continue or start the AI session of one podcast (it runs in the podcast's folder). */
+export const openSession = (folder: string, focusOnly: boolean, continuePrevious: boolean, client?: string) =>
+  invoke<string>('open_session', { folder, focusOnly, continuePrevious, client: client ?? null });
 
 /** A podcast folder given on the command line at startup (taken once). */
 export const startupProject = () => invoke<string | null>('startup_project');

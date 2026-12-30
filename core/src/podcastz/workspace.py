@@ -1,7 +1,9 @@
-"""Workspace: a folder with podcast projects that the app opens and where the AI session runs.
+"""Workspace: a folder with podcast projects that the app opens. Each podcast has its own AI session,
+which runs in the podcast's folder.
 
-Runtime files in <workspace>/.podcastz/ connect the app and the session:
-  session.json        the AI session as reported by the plugin hooks
+Runtime files in <workspace>/.podcastz/ connect the app and the sessions:
+  session.json        an AI session started in the workspace folder itself, as reported by the plugin hooks;
+                      the session of one podcast is in <podcast>/.podcastz/session.json
   app.json            present while the app runs (pid, version), written by the app
   events.jsonl        events from the session and the CLI for the app (one JSON object per line)
   requests/<id>.json  requests from the app to the session
@@ -15,6 +17,8 @@ from .project import load_json, now, save_json
 
 MARKER = 'podcastz.workspace.json'
 RUNTIME = '.podcastz'
+SETTINGS = ('.claude', 'settings.json')
+PLUGIN = 'podcastz@podcastz'
 DEFAULT_MARKETPLACE = 'drzdez/podcastz'
 
 
@@ -47,7 +51,7 @@ def init(path, marketplace=DEFAULT_MARKETPLACE):
     if 'podcastz: generated audio' not in old:
         with open(gi, 'w', encoding='utf-8', newline='\n') as f:
             f.write(old + ('\n' if old and not old.endswith('\n') else '') + WORKSPACE_GITIGNORE)
-    settings_path = os.path.join(path, '.claude', 'settings.json')
+    settings_path = os.path.join(path, *SETTINGS)
     os.makedirs(os.path.dirname(settings_path), exist_ok=True)
     settings = load_json(settings_path) if os.path.exists(settings_path) else {}
     if os.path.isdir(marketplace):
@@ -101,20 +105,62 @@ class Workspace:
         slug = rel.split(os.sep)[0]
         return slug if slug in self.projects() else None
 
-    # ----- session (written by plugin hooks) -----
+    def enable_plugin(self, slug):
+        """Enable the plugin for sessions started in the podcast's folder: Claude Code reads .claude/settings.json
+        only from the folder it starts in. What the podcast's settings already say is kept. True when changed."""
+        path = os.path.join(self.projects_dir, slug, *SETTINGS)
+        own = load_json(path) if os.path.exists(path) else {}
+        shared = load_json(self.path(*SETTINGS)) if os.path.exists(self.path(*SETTINGS)) else {}
+        source = shared.get('extraKnownMarketplaces', {}).get('podcastz') or {'source': {'source': 'github', 'repo': DEFAULT_MARKETPLACE}}
+        before = json.dumps(own, sort_keys=True)
+        own.setdefault('extraKnownMarketplaces', {}).setdefault('podcastz', source)
+        own.setdefault('enabledPlugins', {}).setdefault(PLUGIN, True)
+        if json.dumps(own, sort_keys=True) == before:
+            return False
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        save_json(path, own)
+        return True
 
-    def session(self):
-        p = self.rt('session.json')
-        return load_json(p) if os.path.exists(p) else None
+    # ----- sessions (written by plugin hooks): one per podcast, or one in the workspace folder (slug None) -----
 
-    def set_session(self, **fields):
-        os.makedirs(self.rt(), exist_ok=True)
-        s = self.session() or {}
+    def session_file(self, slug=None):
+        return os.path.join(self.projects_dir, slug, RUNTIME, 'session.json') if slug else self.rt('session.json')
+
+    def session(self, slug=None):
+        """The last reported session; `resumable` says whether its conversation can be continued."""
+        p = self.session_file(slug)
+        if not os.path.exists(p):
+            return None
+        try:
+            s = load_json(p)
+        except ValueError:
+            return None
+        s['resumable'] = bool(s.get('transcript') and os.path.exists(s['transcript']))
+        return s
+
+    def session_home(self, session_id, cwd):
+        """Where a session belongs: a known one stays where it started, even when it changes its folder."""
+        if session_id:
+            for slug in [None, *self.projects()]:
+                if (self.session(slug) or {}).get('session_id') == session_id:
+                    return slug
+        return self.project_of(cwd or self.dir)
+
+    def set_session(self, slug=None, **fields):
+        path = self.session_file(slug)
+        if not os.path.isdir(os.path.dirname(path)):
+            os.makedirs(os.path.dirname(path))
+            with open(os.path.join(os.path.dirname(path), '.gitignore'), 'w', encoding='utf-8', newline='\n') as f:
+                f.write('*\n')
+        s = self.session(slug) or {}
+        s.pop('resumable', None)
+        if fields.get('state') == 'ended' and s.get('session_id') not in (None, fields.get('session_id')):
+            return s  # an older session ended; the newer one in the same folder goes on
         if fields.get('state') == 'started' or s.get('session_id') != fields.get('session_id', s.get('session_id')):
             s = {'started': now()}
         s.update({k: v for k, v in fields.items() if v is not None})
         s['updated'] = now()
-        save_json(self.rt('session.json'), s)
+        save_json(path, s)
         return s
 
     # ----- requests from the app to the session -----
@@ -157,9 +203,13 @@ class Workspace:
         return ev
 
 
-def pending_requests_text(ws):
-    """Context text for the session about requests waiting from the app."""
-    reqs = ws.requests()
+def pending_requests_text(ws, slug=None):
+    """Context text for a session about requests waiting from the app: the session of a podcast gets those for
+    that podcast; one in the workspace folder gets the rest, except for podcasts that have their own session."""
+    if slug:
+        reqs = [r for r in ws.requests() if r.get('project') == slug]
+    else:
+        reqs = [r for r in ws.requests() if not r.get('project') or (ws.session(r['project']) or {}).get('state', 'ended') == 'ended']
     if not reqs:
         return ''
     lines = ['podcastz: the user left requests in the podcastz app for this session. '
