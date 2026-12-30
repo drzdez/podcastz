@@ -128,6 +128,26 @@ class Library(private val root: File, private val looks: File = File(root.parent
         File(looks, podcastId).deleteRecursively()
     }
 
+    /**
+     * Takes away what is no longer in the shared folder: a podcast, or one recording of [OTHERS] (`$OTHERS/file name`).
+     * The look chosen on the phone stays for the case that it comes back. Returns its title, null when it is not here.
+     */
+    fun takeAway(id: String): String? {
+        val podcast = podcasts().firstOrNull { it.id == id.substringBefore('/') } ?: return null
+        if (podcast.id != OTHERS) return podcast.title.also { File(root, podcast.id).deleteRecursively() }
+        val item = podcast.episodes.firstOrNull { it.id == id } ?: return null
+        val dir = File(root, OTHERS)
+        val index = File(dir, INDEX)
+        val p = PodcastPackage.parse(index.readText())
+        val left = p.episodes.filter { "$OTHERS/${it.id}" != id }
+        if (left.isEmpty()) dir.deleteRecursively() else {
+            val next = File(dir, ".$INDEX").apply { writeText(p.copy(episodes = left).format()) }
+            Files.move(next.toPath(), index.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            item.audio.delete()
+        }
+        return item.title
+    }
+
     private fun replace(id: String, new: File) {
         val dir = File(root, id)
         val old = File(root, OLD + id)
@@ -155,6 +175,17 @@ class Library(private val root: File, private val looks: File = File(root.parent
     companion object {
         /** The podcast of recordings added one by one; packages cannot use the name. */
         const val OTHERS = "other-recordings"
+
+        /**
+         * File names of [known] (file name in the shared folder to the id it became here) that are not among the
+         * [present] ones, with the id to take away, or null when another file of the folder brings the same podcast.
+         * An empty folder takes nothing away: it is more likely a failure of the synchronisation than a wish.
+         */
+        fun gone(known: Map<String, String>, present: Set<String>): Map<String, String?> {
+            if (present.isEmpty()) return emptyMap()
+            val kept = known.filterKeys { it in present }.values.toSet()
+            return known.filterKeys { it !in present }.mapValues { (_, id) -> id.takeIf { it !in kept } }
+        }
         private const val INDEX = "podcast.json"
         private const val ICON = "icon.txt"
         private const val COVER = "cover"

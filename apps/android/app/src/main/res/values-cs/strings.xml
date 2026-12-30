@@ -21,6 +21,7 @@
     <string name="error_space">V telefonu není dost volného místa.</string>
     <string name="error_play">Tento díl nejde přehrát: %1$s</string>
     <string name="options">Možnosti</string>
+    <string name="taken_away">Ve složce už není, odebráno: %1$s</string>
     <string name="nothing_new">Ve složce není nic nového.</string>
     <string name="link_label">Odkaz na složku</string>
     <string name="link_bad">Tohle není odkaz na složku v osobním OneDrive.</string>
@@ -29,7 +30,7 @@
     <string name="error_link">OneDrive složku neotevřel. Zkontroluj, že je pořád sdílená pro „kdokoli s odkazem“.</string>
     <string name="app_settings">Nastavení</string>
     <string name="folder_title">Složka na OneDrive</string>
-    <string name="folder_text">Nasdílej složku na OneDrive pro „kdokoli s odkazem“ a vlož sem odkaz. Podcasty z ní se stáhnou a novější verze nahradí starší.</string>
+    <string name="folder_text">Nasdílej složku na OneDrive pro „kdokoli s odkazem“ a vlož sem odkaz. Podcasty z ní se stáhnou a novější verze nahradí starší. Co ze složky zmizí, zmizí i z telefonu; podcasty, které přidáš sám nebo sama, zůstanou.</string>
     <string name="check_every">Kontrolovat novinky</string>
     <string name="minutes">každých %1$d min</string>
     <string name="hours">každých %1$d h</string>

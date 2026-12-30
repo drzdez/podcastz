@@ -94,4 +94,28 @@ class LibraryTest {
         assertEquals("DNS", Library(root).podcasts().single().title)
         assertEquals(listOf("dns"), root.list()!!.toList())
     }
+
+    @Test fun takesAwayWhatIsNoLongerInTheFolder() {
+        val library = Library(root)
+        val audio = byteArrayOf(1)
+        for (id in listOf("dns", "tls")) library.importPackage(zip("podcast.json" to index(id.uppercase(), audio, id), "01-a.mp3" to audio).inputStream())
+        for (name in listOf("a.mp3", "b.mp3")) library.importAudio(audio.inputStream(), name, "Other") { 1000 }
+        library.setLook("dns", icon = "X")
+        assertEquals("DNS", library.takeAway("dns"))
+        assertNull(library.takeAway("dns"))
+        assertEquals("a", library.takeAway("${Library.OTHERS}/a.mp3"))
+        assertEquals(listOf("other-recordings/b.mp3", "tls/01-a"), library.podcasts().flatMap { it.episodes }.map { it.id }.sorted())
+        assertFalse(File(root, "${Library.OTHERS}/a.mp3").exists())
+        assertEquals("b", library.takeAway("${Library.OTHERS}/b.mp3"))
+        assertEquals(listOf("tls"), library.podcasts().map { it.id })
+        library.importPackage(zip("podcast.json" to index("DNS", audio), "01-a.mp3" to audio).inputStream())
+        assertEquals("X", library.podcasts().first { it.id == "dns" }.icon) // the look comes back with it
+    }
+
+    @Test fun knowsWhatIsGoneFromTheFolder() {
+        val known = mapOf("dns.zip" to "dns", "old name.zip" to "tls", "tls.zip" to "tls")
+        assertEquals(mapOf("dns.zip" to "dns", "old name.zip" to null), Library.gone(known, setOf("tls.zip", "new.zip")))
+        assertEquals(emptyMap<String, String?>(), Library.gone(known, known.keys))
+        assertEquals(emptyMap<String, String?>(), Library.gone(known, emptySet()))
+    }
 }

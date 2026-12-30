@@ -21,6 +21,7 @@
     <string name="error_space">Not enough free space in the phone.</string>
     <string name="error_play">This episode cannot be played: %1$s</string>
     <string name="options">Options</string>
+    <string name="taken_away">No longer in the folder, removed: %1$s</string>
     <string name="nothing_new">Nothing new in the folder.</string>
     <string name="link_label">Link to the folder</string>
     <string name="link_bad">This is not a link to a personal OneDrive folder.</string>
@@ -29,7 +30,7 @@
     <string name="error_link">OneDrive did not open the folder. Check that it is still shared with “Anyone with the link”.</string>
     <string name="app_settings">Settings</string>
     <string name="folder_title">OneDrive folder</string>
-    <string name="folder_text">Share a OneDrive folder with “Anyone with the link” and paste the link here. The podcasts in it are downloaded, and newer versions replace the older ones.</string>
+    <string name="folder_text">Share a OneDrive folder with “Anyone with the link” and paste the link here. The podcasts in it are downloaded, and newer versions replace the older ones. What disappears from the folder disappears from the phone too; podcasts you added yourself stay.</string>
     <string name="check_every">Check for news</string>
     <string name="minutes">every %1$d min</string>
     <string name="hours">every %1$d h</string>

@@ -4,7 +4,7 @@ Status: version 0.1 is in `apps/android` (2026-12-30); the rest of this page is 
 
 **In 0.1:** adding a ZIP (`schemas/podcast-package.schema.json`, made by `podcastz pack`) or audio files with the system picker, "open with" and "share"; text with chapters and replicas; background playback with lock screen, headphones and Android Auto; speed; after the episode ends. **Not yet:** bookmarks, choice of storage, *Newest in Downloads*, iOS.
 
-**Shared OneDrive folder:** `OneDriveFolder.kt` lists a folder of a personal OneDrive shared with "Anyone with the link" the way the OneDrive web page does for a visitor. It is not a documented API. `FolderWorker` checks it every 15 minutes (the shortest interval Android allows; Doze delays it). Whole packages are downloaded when their `cTag` changes; nothing on the phone is deleted because it disappeared from the folder.
+**Shared OneDrive folder:** `OneDriveFolder.kt` lists a folder of a personal OneDrive shared with "Anyone with the link" the way the OneDrive web page does for a visitor. It is not a documented API. `FolderWorker` checks it every 15 minutes (the shortest interval Android allows; Doze delays it). Whole packages are downloaded when their `cTag` changes; a podcast whose file is no longer in the folder is removed from the phone at the next successful check (not while it plays, and not when the folder is empty). Podcasts added by hand stay, and the listening positions are kept in case it comes back.
 
 **Modules** (Kotlin; a shared Rust core is decided again when iOS starts):
 

@@ -118,7 +118,10 @@ class App : Application(), PlayerHost {
         val name = runCatching {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment.orEmpty()
-        return add(name) { contentResolver.openInputStream(uri) ?: throw IOException(name) }.first
+        val (text, id) = add(name) { contentResolver.openInputStream(uri) ?: throw IOException(name) }
+        // added by hand: it no longer depends on the shared folder
+        if (id != null) store.folderFiles().filterValues { it == if (id == Library.OTHERS) "$id/$name" else id }.keys.forEach { store.forgetFolderFile(it) }
+        return text
     }
 
     /** What to tell the listener, and the id of the podcast (null when it was not added). */
@@ -160,7 +163,8 @@ class App : Application(), PlayerHost {
     fun checkNow() { scope.launch { check(asked = true) } }
 
     /**
-     * Downloads what is new or changed in the shared folder. Not [asked] = the regular check: silent about problems,
+     * Downloads what is new or changed in the shared folder and takes away what is no longer in it; podcasts added by
+     * hand stay. Not [asked] = the regular check: silent about problems,
      * a podcast deleted from the phone does not come back and the one being played is left for the next time.
      */
     suspend fun check(asked: Boolean) {
@@ -184,9 +188,9 @@ class App : Application(), PlayerHost {
         }
         store.saveSetting(FOLDER_CHECKED, System.currentTimeMillis().toString())
         val have = library.podcasts().flatMapTo(hashSetOf()) { p -> p.episodes.map { it.id } + p.id }
-        return files.mapNotNull { file ->
+        val news = files.mapNotNull { file ->
             // "version|id of what it became"
-            val key = "folder:${file.name}"
+            val key = "$FOLDER_FILE${file.name}"
             val (version, id) = store.settingNow(key).orEmpty().let { it.substringBeforeLast('|') to it.substringAfterLast('|') }
             if (version == file.version && (!asked || id in have)) return@mapNotNull null
             if (!asked && store.isPlaying(id)) return@mapNotNull null
@@ -194,6 +198,13 @@ class App : Application(), PlayerHost {
             if (added != null) store.saveSetting(key, "${file.version}|${if (added == Library.OTHERS) "$added/${file.name}" else added}")
             // a problem is told only to who asked; the next check tries again
             text.takeIf { asked || added != null }
+        }
+        return news + Library.gone(store.folderFiles(), files.mapTo(hashSetOf()) { it.name }).mapNotNull { (name, id) ->
+            if (id != null && store.isPlaying(id)) return@mapNotNull null // next time
+            // the positions stay, for the case that it comes back
+            val title = id?.let(library::takeAway)
+            store.forgetFolderFile(name)
+            title?.let { getString(R.string.taken_away, it) }
         }
     }
 
@@ -212,6 +223,7 @@ class App : Application(), PlayerHost {
         private const val FOLDER_LINK = "folder_link"
         private const val FOLDER_MINUTES = "folder_minutes"
         private const val FOLDER_MOBILE = "folder_mobile_data"
+        const val FOLDER_FILE = "folder:"
         /** When the folder was last read, epoch milliseconds. */
         const val FOLDER_CHECKED = "folder_checked"
         private val PLAYABLE = Regex("\\.(zip|mp3|m4a|aac|ogg|opus|flac|wav)$", RegexOption.IGNORE_CASE)
@@ -234,6 +246,12 @@ class App : Application(), PlayerHost {
 class PrefsStore(private val prefs: SharedPreferences) : PlayerStore {
     fun positionNow(episodeId: String): Long = prefs.getLong("position:$episodeId", 0)
     fun settingNow(key: String): String? = prefs.getString("setting:$key", null)
+    /** Files taken from the shared folder: name to the id of what it became. */
+    fun folderFiles(): Map<String, String> = prefs.all.filterKeys { it.startsWith("setting:${App.FOLDER_FILE}") }.entries.associate { (key, value) ->
+        key.removePrefix("setting:${App.FOLDER_FILE}") to value.toString().substringAfterLast('|')
+    }
+    fun forgetFolderFile(name: String) = prefs.edit { remove("setting:${App.FOLDER_FILE}$name") }
+
     fun forget(episodeIds: List<String>) = prefs.edit { episodeIds.forEach { remove("position:$it") } }
 
     override suspend fun position(episodeId: String) = positionNow(episodeId)

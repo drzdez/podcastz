@@ -1,5 +1,9 @@
 # podcastz for Android – release notes
 
+## 0.2.2 – 2026-12-30
+
+- **The phone shows what is in the shared folder.** A podcast that is no longer in the folder is removed from the phone at the next check. Podcasts you added yourself stay, and so do the listening positions, in case it comes back.
+
 ## 0.2.1 – 2026-12-30
 
 - **No lost words after a pause.** Bluetooth headphones, amplifiers and cars fall asleep and swallow the first words, so playback goes on one second earlier after a pause. Recordings made in podcastz 0.1.27 or newer also keep them awake during silent places; assemble older ones there again (free).
