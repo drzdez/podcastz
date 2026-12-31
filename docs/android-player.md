@@ -26,6 +26,7 @@ Original proposal (2026-12-01). Technology per the devstack standard (ADR 0005 s
 - **A tap on an episode** plays it. The text opens by a double tap, a long press or the button *Text*, or always, when the listener turns it on in Settings.
 - **The playing episode** is marked over the whole row and stays on the screen: the list scrolls to it when it changes, and four seconds after the listener scrolled away.
 - ***All podcasts*** or Back leads to the first screen and pauses. Another app, a dark screen or a call notification do not count as leaving; opening the app from the notification shows what is playing.
+- **Next** leads to the beginning of the next episode. **Previous** leads to the beginning of this one, in its first 5 s to the previous one; right after Next (within 5 s) it returns exactly to the place left. On the screen a skip also starts a paused player, in a car and on headphones a pause stays (`Skip.kt`, `PlayerControls.kt`; shared with the apps that embed the player).
 - **Removing** has two ways: *Hide* (stays on the phone and up to date) and *Delete* (frees the space, does not come back by itself, not even with a new version).
 - **Overview of all podcasts**: to download, on the phone, hidden, deleted, not wanted, with the ways between them (`Manage.kt`).
 - **Which podcasts of the shared folder are downloaded** is a setting: all, or only the chosen ones, new ones are then offered. Those on the phone are always updated by themselves.

@@ -3,6 +3,7 @@
     <string name="podcastz_play">Přehrát</string>
     <string name="podcastz_pause">Pozastavit</string>
     <string name="podcastz_previous">Předchozí díl</string>
+    <string name="podcastz_from_start">Od začátku</string>
     <string name="podcastz_next">Další díl</string>
     <string name="podcastz_back">−15 s</string>
     <string name="podcastz_forward">+30 s</string>

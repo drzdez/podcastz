@@ -32,6 +32,9 @@ class EpisodeSkip {
     companion object {
         /** Up to here the listener is still at the beginning of the episode. */
         const val AT_START_MS = 5_000L
+
+        /** What the label of Previous says: true = another episode, false = this one from its beginning. */
+        fun leavesEpisode(positionMs: Long, hasPrevious: Boolean): Boolean = hasPrevious && positionMs <= AT_START_MS
     }
 }
 

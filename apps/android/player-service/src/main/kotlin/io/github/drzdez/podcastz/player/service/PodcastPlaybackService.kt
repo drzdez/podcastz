@@ -222,6 +222,7 @@ open class PodcastPlaybackService : MediaLibraryService() {
 
     /** Next/previous episode ([EpisodeSkip]); quick presses are handled one after another. */
     private fun skip(forward: Boolean) {
+        pausedAt = null // a play right after the skip must not move the place being left
         scope.launch {
             startOrder.withLock {
                 val episodes = readOr(null) { source.episodes() } ?: return@withLock

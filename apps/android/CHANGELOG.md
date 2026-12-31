@@ -1,5 +1,10 @@
 # podcastz for Android – release notes
 
+## 0.3.1 – 2026-12-31
+
+- The next and previous buttons on the screen also start a paused player; in a car and on headphones a pause stays.
+- For screen readers the previous button says what it does: *Previous episode* in the first five seconds, then *From the beginning*, with the title. The next button is off in the last episode.
+
 ## 0.3.0 – 2026-12-31
 
 - **Remove…** on every podcast offers two ways: *Hide* keeps it on the phone, only out of the list and the car; *Delete from the phone* frees the space.

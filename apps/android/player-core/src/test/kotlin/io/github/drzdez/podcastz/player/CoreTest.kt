@@ -53,6 +53,12 @@ class CoreTest {
         assertEquals(emptyList<Int>(), Series.page(listOf(1), Int.MAX_VALUE, Int.MAX_VALUE))
     }
 
+    @Test fun previousSaysWhereItLeads() {
+        val all = listOf(Episode("1", "A", ""), Episode("2", "B", ""))
+        for (at in listOf(0L, EpisodeSkip.AT_START_MS, EpisodeSkip.AT_START_MS + 1)) for ((i, e) in all.withIndex())
+            assertEquals(EpisodeSkip.leavesEpisode(at, i > 0), EpisodeSkip().previous(all, Place(e.id, at)).episodeId != e.id)
+    }
+
     @Test fun holdingNeverReachesTheEnd() {
         assertEquals(0, HoldSeek.target(4_000, 60_000, false, 0))
         assertEquals(57_000, HoldSeek.target(55_000, 60_000, true, 0))

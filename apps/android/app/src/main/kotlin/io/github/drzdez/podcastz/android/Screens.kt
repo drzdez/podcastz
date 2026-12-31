@@ -70,6 +70,7 @@ import io.github.drzdez.podcastz.player.ui.AfterEndChoice
 import io.github.drzdez.podcastz.player.ui.PlayButton
 import io.github.drzdez.podcastz.player.ui.PlaybackState
 import io.github.drzdez.podcastz.player.ui.PlayerControls
+import io.github.drzdez.podcastz.player.ui.SkipTitles
 import io.github.drzdez.podcastz.player.ui.SpeedChoice
 import io.github.drzdez.podcastz.player.ui.Transcript
 import io.github.drzdez.podcastz.player.ui.rememberPlaybackState
@@ -255,7 +256,7 @@ private fun PodcastScreen(playing: Playing, podcast: Podcast, onBack: () -> Unit
                     TextButton(onText) { Text(stringResource(R.string.text)) }
                 }
                 state.error?.let { Text(stringResource(R.string.error_play, it), color = MaterialTheme.colorScheme.error) }
-                PlayerControls(controller, state)
+                PlayerControls(controller, state, titles = playing.podcast?.skipTitles(state.episodeId))
             }
         },
     ) { inner ->
@@ -355,6 +356,11 @@ private fun LookDialog(app: App, podcast: Podcast, onClose: () -> Unit) {
     )
 }
 
+private fun Podcast.skipTitles(id: String): SkipTitles? {
+    val i = episodes.indexOfFirst { it.id == id }
+    return if (i < 0) null else SkipTitles(episodes.getOrNull(i - 1)?.title, episodes[i].title, episodes.getOrNull(i + 1)?.title)
+}
+
 /** Speed and what comes after an episode. */
 @Composable
 private fun Options(app: App, controller: Player, state: PlaybackState, onClose: () -> Unit) {
@@ -389,7 +395,7 @@ private fun PlayerScreen(app: App, controller: Player, state: PlaybackState, pod
         },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
-                PlayerControls(controller, state, Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp))
+                PlayerControls(controller, state, Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), podcast.skipTitles(episode.id))
             }
         },
     ) { inner ->

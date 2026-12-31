@@ -3,6 +3,7 @@
     <string name="podcastz_play">Play</string>
     <string name="podcastz_pause">Pause</string>
     <string name="podcastz_previous">Previous episode</string>
+    <string name="podcastz_from_start">From the beginning</string>
     <string name="podcastz_next">Next episode</string>
     <string name="podcastz_back">−15 s</string>
     <string name="podcastz_forward">+30 s</string>

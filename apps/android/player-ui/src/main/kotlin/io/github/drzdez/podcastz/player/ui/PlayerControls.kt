@@ -31,10 +31,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.drzdez.podcastz.player.AfterEnd
+import io.github.drzdez.podcastz.player.EpisodeSkip
 
-/** Seek bar with times, previous, −15 s, play, +30 s, next. */
+/** Titles for the labels of the skip buttons; null = there is no such episode. */
+data class SkipTitles(val previous: String?, val current: String, val next: String?)
+
+/**
+ * Seek bar with times, previous, −15 s, play, +30 s, next. A skip here also starts a paused player; in a car and on
+ * headphones, which talk to the service directly, a pause stays.
+ */
 @Composable
-fun PlayerControls(player: Player, state: PlaybackState, modifier: Modifier = Modifier) {
+fun PlayerControls(player: Player, state: PlaybackState, modifier: Modifier = Modifier, titles: SkipTitles? = null) {
     Column(modifier) {
         // while the thumb is held it follows the finger, the player seeks when it is released
         var dragged by remember(state.episodeId) { mutableStateOf<Float?>(null) }
@@ -50,11 +57,18 @@ fun PlayerControls(player: Player, state: PlaybackState, modifier: Modifier = Mo
             Text(clock(state.durationMs), style = MaterialTheme.typography.labelMedium)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-            SkipButton(R.drawable.podcastz_previous, R.string.podcastz_previous) { player.seekToPrevious() }
+            val leaves = EpisodeSkip.leavesEpisode(state.positionMs, titles == null || titles.previous != null)
+            SkipButton(R.drawable.podcastz_previous, if (leaves) R.string.podcastz_previous else R.string.podcastz_from_start, if (leaves) titles?.previous else titles?.current) {
+                player.seekToPrevious()
+                player.play()
+            }
             SeekButton(R.string.podcastz_back, R.string.podcastz_back_long) { player.seekBack() }
             PlayButton(player, state, Modifier.size(64.dp))
             SeekButton(R.string.podcastz_forward, R.string.podcastz_forward_long) { player.seekForward() }
-            SkipButton(R.drawable.podcastz_next, R.string.podcastz_next) { player.seekToNext() }
+            SkipButton(R.drawable.podcastz_next, R.string.podcastz_next, titles?.next, enabled = titles == null || titles.next != null) {
+                player.seekToNext()
+                player.play()
+            }
         }
     }
 }
@@ -77,8 +91,8 @@ private fun Player.start() {
 }
 
 @Composable
-private fun SkipButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) =
-    IconButton(onClick) { Icon(painterResource(icon), stringResource(label)) }
+private fun SkipButton(@DrawableRes icon: Int, @StringRes label: Int, title: String?, enabled: Boolean = true, onClick: () -> Unit) =
+    IconButton(onClick, enabled = enabled) { Icon(painterResource(icon), listOfNotNull(stringResource(label), title).joinToString(": ")) }
 
 @Composable
 private fun SeekButton(@StringRes text: Int, @StringRes label: Int, onClick: () -> Unit) {
