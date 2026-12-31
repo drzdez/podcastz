@@ -21,6 +21,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -43,7 +44,7 @@ import androidx.compose.ui.unit.dp
 /** How the list looks; the shared OneDrive folder: its link, how often it is checked, and a check at once. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(app: App, onBack: () -> Unit) {
+fun SettingsScreen(app: App, onManage: () -> Unit, onBack: () -> Unit) {
     val folder by app.folder.collectAsState()
     val adding by app.adding.collectAsState()
     var text by rememberSaveable { mutableStateOf(folder.link) }
@@ -65,6 +66,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             SwitchRow(R.string.view_descriptions, view.descriptions) { app.setView(view.copy(descriptions = it)) }
             SwitchRow(R.string.view_open_text, view.openText) { app.setView(view.copy(openText = it)) }
             Text(stringResource(R.string.view_open_text_hint), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onManage) { Text(stringResource(R.string.manage)) }
             HorizontalDivider()
             Text(stringResource(R.string.folder_title), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.folder_text))
@@ -76,6 +78,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Text(stringResource(R.string.save_link))
             }
             if (folder.link.isNotEmpty()) {
+                DownloadChoice(app, folder)
                 Text(stringResource(R.string.check_every), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (minutes in FolderSettings.INTERVALS) FilterChip(folder.minutes == minutes, { app.setFolder(folder.copy(minutes = minutes)) }, {

@@ -13,7 +13,6 @@
     <string name="done">Hotovo</string>
     <string name="delete">Smazat</string>
     <string name="cancel">Zrušit</string>
-    <string name="delete_question">Smazat „%1$s“ z telefonu? Odstraní se nahrávky i místa, kde se poslech zastavil.</string>
     <string name="other_recordings">Další nahrávky</string>
     <string name="error_package">Tento soubor není podcast z podcastz: %1$s</string>
     <string name="error_damaged">Soubor je poškozený nebo neúplný: %1$s</string>
@@ -62,5 +61,33 @@
         <item quantity="few">%1$d díly</item>
         <item quantity="many">%1$d dílu</item>
         <item quantity="other">%1$d dílů</item>
+    </plurals>
+    <string name="remove">Odebrat…</string>
+    <string name="hide">Skrýt</string>
+    <string name="show">Znovu zobrazit</string>
+    <string name="download">Stáhnout</string>
+    <string name="refuse">Nechci</string>
+    <string name="delete_from_phone">Smazat z telefonu</string>
+    <string name="manage">Přehled všech podcastů</string>
+    <string name="not_shown">nezobrazené: %1$d</string>
+    <string name="by_hand">přidáno ručně</string>
+    <string name="hide_text">Skrýt: zůstane v telefonu, jen se neukáže v seznamu ani v autě.</string>
+    <string name="delete_text">Smazat: uvolní %1$s. Sám se nevrátí, znovu ho stáhneš v „Přehledu všech podcastů“.</string>
+    <string name="delete_text_by_hand">Smazat: uvolní %1$s. Ve sdílené složce není, takže znovu půjde přidat jen ze souboru.</string>
+    <string name="place_available">Ke stažení</string>
+    <string name="place_phone">V telefonu</string>
+    <string name="place_hidden">Skryté, v telefonu</string>
+    <string name="place_deleted">Smazané z telefonu</string>
+    <string name="place_refused">Nechtěné</string>
+    <string name="download_which">Podcasty ve složce</string>
+    <string name="download_all">Stahovat všechny</string>
+    <string name="download_chosen">Jen ty, které vyberu</string>
+    <string name="download_all_hint">Nové podcasty se stáhnou samy, kromě smazaných a nechtěných. Podcasty v telefonu se samy aktualizují.</string>
+    <string name="download_chosen_hint">Nové podcasty se jen nabídnou. Podcasty v telefonu se samy aktualizují.</string>
+    <plurals name="waiting">
+        <item quantity="one">%1$d podcast ke stažení</item>
+        <item quantity="few">%1$d podcasty ke stažení</item>
+        <item quantity="many">%1$d podcastu ke stažení</item>
+        <item quantity="other">%1$d podcastů ke stažení</item>
     </plurals>
 </resources>

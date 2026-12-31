@@ -21,6 +21,8 @@ data class Podcast(
     /** The listener chose another icon or picture on this phone. */
     val ownLook: Boolean = false,
 ) {
+    val bytes: Long get() = episodes.sumOf { it.audio.length() }
+
     /** [id] is `podcast/episode`, unique in the app and the key of the saved position. */
     data class Item(val id: String, val title: String, val audio: File, val manifest: File?, val durationMs: Long, val optional: Boolean)
 }
@@ -122,10 +124,10 @@ class Library(private val root: File, private val looks: File = File(root.parent
 
     fun manifest(item: Podcast.Item): EpisodeManifest? = item.manifest?.let { f -> runCatching { EpisodeManifest.parse(f.readText()) }.getOrNull() }
 
-    fun delete(podcastId: String) {
+    fun delete(podcastId: String, keepLook: Boolean = false) {
         if (podcasts().none { it.id == podcastId }) return
         File(root, podcastId).deleteRecursively()
-        File(looks, podcastId).deleteRecursively()
+        if (!keepLook) File(looks, podcastId).deleteRecursively()
     }
 
     /**

@@ -10,8 +10,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
-/** [minutes] between two checks, 0 = only by hand. */
-data class FolderSettings(val link: String = "", val minutes: Int = 15, val mobileData: Boolean = false) {
+/** [minutes] between two checks, 0 = only by hand. [all] = download every podcast of the folder, otherwise only the chosen ones. */
+data class FolderSettings(val link: String = "", val minutes: Int = 15, val mobileData: Boolean = false, val all: Boolean = true) {
     companion object {
         /** Android runs regular work at most every 15 minutes, and less often when the phone sleeps or saves the battery. */
         val INTERVALS = listOf(15, 60, 360, 0)

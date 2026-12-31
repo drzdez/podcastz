@@ -13,7 +13,6 @@
     <string name="done">Done</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
-    <string name="delete_question">Delete “%1$s” from the phone? Its recordings and the places where you stopped are removed.</string>
     <string name="other_recordings">Other recordings</string>
     <string name="error_package">This file is not a podcast from podcastz: %1$s</string>
     <string name="error_damaged">The file is damaged or incomplete: %1$s</string>
@@ -60,5 +59,31 @@
     <plurals name="episodes">
         <item quantity="one">%1$d episode</item>
         <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="remove">Remove…</string>
+    <string name="hide">Hide</string>
+    <string name="show">Show again</string>
+    <string name="download">Download</string>
+    <string name="refuse">I do not want it</string>
+    <string name="delete_from_phone">Delete from the phone</string>
+    <string name="manage">All podcasts and downloads</string>
+    <string name="not_shown">%1$d not shown</string>
+    <string name="by_hand">added by hand</string>
+    <string name="hide_text">Hide: stays on the phone, only out of the list and the car.</string>
+    <string name="delete_text">Delete: frees %1$s. It does not come back by itself; you can download it again in “All podcasts and downloads”.</string>
+    <string name="delete_text_by_hand">Delete: frees %1$s. It is not in the shared folder, so it can only be added again from its file.</string>
+    <string name="place_available">To download</string>
+    <string name="place_phone">On the phone</string>
+    <string name="place_hidden">Hidden, on the phone</string>
+    <string name="place_deleted">Deleted from the phone</string>
+    <string name="place_refused">Not wanted</string>
+    <string name="download_which">Podcasts in the folder</string>
+    <string name="download_all">Download all</string>
+    <string name="download_chosen">Only those I choose</string>
+    <string name="download_all_hint">New podcasts are downloaded by themselves, except those you deleted or do not want. Podcasts on the phone are updated by themselves.</string>
+    <string name="download_chosen_hint">New podcasts are only offered. Podcasts on the phone are updated by themselves.</string>
+    <plurals name="waiting">
+        <item quantity="one">%1$d new podcast to download</item>
+        <item quantity="other">%1$d new podcasts to download</item>
     </plurals>
 </resources>

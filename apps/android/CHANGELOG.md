@@ -1,5 +1,12 @@
 # podcastz for Android – release notes
 
+## 0.3.0 – 2026-12-31
+
+- **Remove…** on every podcast offers two ways: *Hide* keeps it on the phone, only out of the list and the car; *Delete from the phone* frees the space.
+- **All podcasts and downloads**, at the end of the list and in Settings, shows what is to be downloaded, on the phone, hidden, deleted and not wanted, and changes it.
+- **Download all or only those you choose** (Settings). With the second choice new podcasts of the shared folder are only offered.
+- Podcasts on the phone, also the hidden ones, are updated by themselves when the folder has a new version. What you deleted or do not want stays away, also when it has a new version.
+
 ## 0.2.2 – 2026-12-30
 
 - **The phone shows what is in the shared folder.** A podcast that is no longer in the folder is removed from the phone at the next check. Podcasts you added yourself stay, and so do the listening positions, in case it comes back.

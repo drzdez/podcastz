@@ -40,9 +40,13 @@ class App : Application(), PlayerHost {
     val library by lazy { Library(File(filesDir, "podcasts")) }
     val store by lazy { PrefsStore(getSharedPreferences("player", Context.MODE_PRIVATE)) }
 
-    /** Null until read from the disk. */
+    /** The podcasts to listen to, without the hidden ones. Null until read from the disk. */
     private val _podcasts = MutableStateFlow<List<Podcast>?>(null)
     val podcasts: StateFlow<List<Podcast>?> = _podcasts
+
+    /** Everything on the phone and in the shared folder (as the last check saw it), with its place. */
+    private val _managed = MutableStateFlow<List<Managed>>(emptyList())
+    val managed: StateFlow<List<Managed>> = _managed
 
     private val _adding = MutableStateFlow(false)
     val adding: StateFlow<Boolean> = _adding
@@ -53,17 +57,31 @@ class App : Application(), PlayerHost {
     override fun onCreate() {
         super.onCreate()
         _folder.value = FolderSettings(
-            store.settingNow(FOLDER_LINK).orEmpty(), store.settingNow(FOLDER_MINUTES)?.toIntOrNull() ?: FolderSettings().minutes, store.settingNow(FOLDER_MOBILE) == "1",
+            store.settingNow(FOLDER_LINK).orEmpty(), store.settingNow(FOLDER_MINUTES)?.toIntOrNull() ?: FolderSettings().minutes, store.settingNow(FOLDER_MOBILE) == "1", store.settingNow(FOLDER_ALL) != "0",
         )
         _view.value = ViewSettings(
             ListShow.entries.find { it.name == store.settingNow(VIEW_SHOW) } ?: ViewSettings().show,
             store.settingNow(VIEW_DESCRIPTIONS) != "0", store.settingNow(VIEW_OPEN_TEXT) == "1",
         )
         FolderWorker.schedule(this, _folder.value, changed = false)
-        scope.launch { changes.withLock { reload() } }
+        scope.launch { changes.withLock { kotlinx.coroutines.withContext(Dispatchers.IO) { rememberDeleted() }; reload() } }
     }
 
-    private suspend fun reload() { _podcasts.value = kotlinx.coroutines.withContext(Dispatchers.IO) { library.podcasts() } }
+    private suspend fun reload() {
+        val stored = kotlinx.coroutines.withContext(Dispatchers.IO) { library.podcasts() }
+        val hidden = store.hidden()
+        _podcasts.value = stored.filter { it.id !in hidden }
+        _managed.value = Manage.overview(stored, hidden, store.listing(), store.folderFiles())
+    }
+
+    /** Up to 0.2.2 a podcast deleted from the phone was known only by its absence. */
+    private fun rememberDeleted() {
+        if (store.settingNow(WISHES) != null) return
+        val have = library.podcasts().flatMapTo(hashSetOf()) { p -> p.episodes.map { it.id } + p.id }
+        // settings restored on another phone come without the recordings
+        if (have.isNotEmpty()) for ((name, k) in store.folderFiles()) if (k.id.isNotEmpty() && k.id !in have) store.setWish(name, false)
+        store.saveSetting(WISHES, "1")
+    }
 
     /** Runs in the app, so it goes on when the screen is turned or left. */
     fun import(uris: List<Uri>) {
@@ -104,15 +122,36 @@ class App : Application(), PlayerHost {
     fun setPicture(podcast: Podcast, uri: Uri) = changeLook { library.setLook(podcast.id, cover = squarePicture(this, uri)) }
     fun resetLook(podcast: Podcast) = changeLook { library.resetLook(podcast.id) }
 
-    fun delete(podcast: Podcast) {
+    private fun change(what: () -> Unit) {
+        scope.launch { changes.withLock { kotlinx.coroutines.withContext(Dispatchers.IO) { what() }; reload() } }
+    }
+
+    /** Stays on the phone and up to date, but out of the lists, the car and the search. */
+    fun hide(podcast: Podcast, hidden: Boolean) = change { store.setHidden(podcast.id, hidden) }
+
+    /**
+     * Frees the space. A podcast of the shared folder does not come back by itself; its positions and look stay for the
+     * case that the listener downloads it again.
+     */
+    fun delete(podcast: Podcast) = change {
+        val files = store.folderFiles().filterValues { it.id == podcast.id || it.id.startsWith("${podcast.id}/") }.keys
+        files.forEach { store.setWish(it, false) }
+        _managed.value.firstOrNull { it.podcast?.id == podcast.id }?.file?.let { store.setWish(it.name, false) } // added by hand, but the folder has it too
+        val inFolder = files.isNotEmpty()
+        library.delete(podcast.id, keepLook = inFolder)
+        store.setHidden(podcast.id, false)
+        if (!inFolder) store.forget(podcast.episodes.map { it.id })
+    }
+
+    /** Download a podcast of the shared folder now. */
+    fun download(file: Listed) {
         scope.launch {
-            changes.withLock {
-                kotlinx.coroutines.withContext(Dispatchers.IO) { library.delete(podcast.id) }
-                store.forget(podcast.episodes.map { it.id })
-                reload()
-            }
+            changes.withLock { store.setWish(file.name, true) }
+            check(asked = true)
         }
     }
+
+    fun refuse(file: Listed) = change { store.setWish(file.name, false) }
 
     private fun add(uri: Uri): String {
         val name = runCatching {
@@ -120,7 +159,11 @@ class App : Application(), PlayerHost {
         }.getOrNull() ?: uri.lastPathSegment.orEmpty()
         val (text, id) = add(name) { contentResolver.openInputStream(uri) ?: throw IOException(name) }
         // added by hand: it no longer depends on the shared folder
-        if (id != null) store.folderFiles().filterValues { it == if (id == Library.OTHERS) "$id/$name" else id }.keys.forEach { store.forgetFolderFile(it) }
+        if (id != null) {
+            store.folderFiles().filterValues { it.id == if (id == Library.OTHERS) "$id/$name" else id }.keys.forEach { store.setWish(it, null); store.forgetFolderFile(it) }
+            store.listing().filter { Manage.stem(it.name) == id }.forEach { store.setWish(it.name, null) }
+            store.setHidden(id, false)
+        }
         return text
     }
 
@@ -156,16 +199,20 @@ class App : Application(), PlayerHost {
         store.saveSetting(FOLDER_LINK, new.link)
         store.saveSetting(FOLDER_MINUTES, new.minutes.toString())
         store.saveSetting(FOLDER_MOBILE, if (new.mobileData) "1" else "0")
-        FolderWorker.schedule(this, new, changed = true)
-        if (new.link.isNotEmpty() && new.link != old.link) checkNow()
+        if (new.link != old.link) store.saveListing(emptyList())
+        // from now on only the chosen ones: those here now are
+        if (old.all && !new.all) _managed.value.forEach { m -> if (m.podcast != null) m.file?.let { store.setWish(it.name, true) } }
+        store.saveSetting(FOLDER_ALL, if (new.all) "1" else "0")
+        if (new.copy(all = old.all) != old) FolderWorker.schedule(this, new, changed = true)
+        if (new.link.isNotEmpty() && (new.link != old.link || (new.all && !old.all))) checkNow()
     }
 
     fun checkNow() { scope.launch { check(asked = true) } }
 
     /**
      * Downloads what is new or changed in the shared folder and takes away what is no longer in it; podcasts added by
-     * hand stay. Not [asked] = the regular check: silent about problems,
-     * a podcast deleted from the phone does not come back and the one being played is left for the next time.
+     * hand stay. Which ones: [Manage.shouldDownload]. Not [asked] = the
+     * regular check: silent about problems, and the podcast being played is left for the next time.
      */
     suspend fun check(asked: Boolean) {
         val link = _folder.value.link
@@ -188,22 +235,25 @@ class App : Application(), PlayerHost {
         }
         store.saveSetting(FOLDER_CHECKED, System.currentTimeMillis().toString())
         val have = library.podcasts().flatMapTo(hashSetOf()) { p -> p.episodes.map { it.id } + p.id }
+        store.saveListing(files.map { Listed(it.name, it.size) })
+        val remembered = store.folderFiles()
+        val all = _folder.value.all
         val news = files.mapNotNull { file ->
-            // "version|id of what it became"
-            val key = "$FOLDER_FILE${file.name}"
-            val (version, id) = store.settingNow(key).orEmpty().let { it.substringBeforeLast('|') to it.substringAfterLast('|') }
-            if (version == file.version && (!asked || id in have)) return@mapNotNull null
-            if (!asked && store.isPlaying(id)) return@mapNotNull null
+            val known = remembered[file.name] ?: Remembered()
+            if (!Manage.shouldDownload(file.version, known, known.id in have, all)) return@mapNotNull null
+            if (!asked && store.isPlaying(known.id)) return@mapNotNull null
             val (text, added) = add(file.name) { folder.open(file) }
-            if (added != null) store.saveSetting(key, "${file.version}|${if (added == Library.OTHERS) "$added/${file.name}" else added}")
+            if (added != null) store.saveFolderFile(file.name, file.version, if (added == Library.OTHERS) "$added/${file.name}" else added,
+                library.podcasts().firstOrNull { it.id == added && added != Library.OTHERS }?.title.orEmpty())
             // a problem is told only to who asked; the next check tries again
             text.takeIf { asked || added != null }
         }
-        return news + Library.gone(store.folderFiles(), files.mapTo(hashSetOf()) { it.name }).mapNotNull { (name, id) ->
+        return news + Library.gone(store.folderFiles().filterValues { it.id.isNotEmpty() }.mapValues { it.value.id }, files.mapTo(hashSetOf()) { it.name }).mapNotNull { (name, id) ->
             if (id != null && store.isPlaying(id)) return@mapNotNull null // next time
             // the positions stay, for the case that it comes back
             val title = id?.let(library::takeAway)
             store.forgetFolderFile(name)
+            if (id != null) store.setHidden(id, false)
             title?.let { getString(R.string.taken_away, it) }
         }
     }
@@ -223,7 +273,8 @@ class App : Application(), PlayerHost {
         private const val FOLDER_LINK = "folder_link"
         private const val FOLDER_MINUTES = "folder_minutes"
         private const val FOLDER_MOBILE = "folder_mobile_data"
-        const val FOLDER_FILE = "folder:"
+        private const val FOLDER_ALL = "folder_all"
+        private const val WISHES = "folder_wishes"
         /** When the folder was last read, epoch milliseconds. */
         const val FOLDER_CHECKED = "folder_checked"
         private val PLAYABLE = Regex("\\.(zip|mp3|m4a|aac|ogg|opus|flac|wav)$", RegexOption.IGNORE_CASE)
@@ -246,11 +297,42 @@ class App : Application(), PlayerHost {
 class PrefsStore(private val prefs: SharedPreferences) : PlayerStore {
     fun positionNow(episodeId: String): Long = prefs.getLong("position:$episodeId", 0)
     fun settingNow(key: String): String? = prefs.getString("setting:$key", null)
-    /** Files taken from the shared folder: name to the id of what it became. */
-    fun folderFiles(): Map<String, String> = prefs.all.filterKeys { it.startsWith("setting:${App.FOLDER_FILE}") }.entries.associate { (key, value) ->
-        key.removePrefix("setting:${App.FOLDER_FILE}") to value.toString().substringAfterLast('|')
+    /** What is remembered of the files of the shared folder, by file name. */
+    fun folderFiles(): Map<String, Remembered> {
+        val all = prefs.all
+        fun named(prefix: String) = all.filterKeys { it.startsWith(prefix) }.entries.associate { (key, value) -> key.removePrefix(prefix) to value.toString() }
+        val files = named(FILE)
+        val wishes = named(WISH)
+        val titles = named(TITLE)
+        return (files.keys + wishes.keys).associateWith { name ->
+            val f = files[name].orEmpty() // "version|id of what it became"
+            Remembered(f.substringBeforeLast('|', ""), f.substringAfterLast('|', ""), titles[name].orEmpty(), wishes[name]?.let { it == "yes" })
+        }
     }
-    fun forgetFolderFile(name: String) = prefs.edit { remove("setting:${App.FOLDER_FILE}$name") }
+    fun saveFolderFile(name: String, version: String, id: String, title: String) = prefs.edit { putString(FILE + name, "$version|$id"); putString(TITLE + name, title) }
+
+    /** A refusal stays: the file may only be away for a while. */
+    fun forgetFolderFile(name: String) = prefs.edit {
+        remove(FILE + name)
+        if (prefs.getString(WISH + name, null) != "no") { remove(WISH + name); remove(TITLE + name) }
+    }
+    fun setWish(name: String, wish: Boolean?) = prefs.edit { if (wish == null) remove(WISH + name) else putString(WISH + name, if (wish) "yes" else "no") }
+
+    fun hidden(): Set<String> = prefs.all.keys.filter { it.startsWith(HIDDEN) }.mapTo(hashSetOf()) { it.removePrefix(HIDDEN) }
+    fun setHidden(podcastId: String, hidden: Boolean) = prefs.edit { if (hidden) putString(HIDDEN + podcastId, "1") else remove(HIDDEN + podcastId) }
+
+    /** The shared folder as the last check saw it; '/' cannot be in a file name. */
+    fun saveListing(files: List<Listed>) = prefs.edit { putString(LISTING, files.joinToString("/") { "${it.size}:${it.name}" }) }
+    fun listing(): List<Listed> = prefs.getString(LISTING, null).orEmpty().split('/').filter { ':' in it }
+        .map { Listed(it.substringAfter(':'), it.substringBefore(':').toLongOrNull() ?: 0) }
+
+    private companion object {
+        const val FILE = "setting:folder:"
+        const val WISH = "wish:"
+        const val TITLE = "title:"
+        const val HIDDEN = "hidden:"
+        const val LISTING = "listing"
+    }
 
     fun forget(episodeIds: List<String>) = prefs.edit { episodeIds.forEach { remove("position:$it") } }
 

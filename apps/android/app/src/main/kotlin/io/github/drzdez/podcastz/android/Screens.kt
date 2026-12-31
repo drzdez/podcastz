@@ -104,6 +104,7 @@ fun Screens(app: App, controller: MediaController?) {
     // a flag, not the episode: the text follows the player to the next episode
     var inText by rememberSaveable { mutableStateOf(false) }
     var inSettings by rememberSaveable { mutableStateOf(false) }
+    var inManage by rememberSaveable { mutableStateOf(false) }
     val podcast = podcasts?.firstOrNull { it.id == opened }
     // the app opened from the notification while it plays shows what is playing, not the list
     var started by rememberSaveable { mutableStateOf(false) }
@@ -112,9 +113,14 @@ fun Screens(app: App, controller: MediaController?) {
         if (opened == null && controller.isPlaying) opened = at?.first?.id ?: return@LaunchedEffect
         started = true
     }
-    if (inSettings) {
+    // what is hidden or deleted does not go on playing
+    val stop = { p: Podcast -> if (at?.first?.id == p.id) controller?.run { stop(); clearMediaItems() } }
+    if (inManage) {
+        BackHandler { inManage = false }
+        ManageScreen(app, stop) { inManage = false }
+    } else if (inSettings) {
         BackHandler { inSettings = false }
-        SettingsScreen(app) { inSettings = false }
+        SettingsScreen(app, { inManage = true }) { inSettings = false }
     } else if (inText && at != null && controller != null) {
         BackHandler { inText = false }
         PlayerScreen(app, controller, state, at.first, at.second) { inText = false }
@@ -122,12 +128,12 @@ fun Screens(app: App, controller: MediaController?) {
         // leaving for the list ends the listening; leaving the app or a dark screen does not
         val home = { controller?.pause(); opened = null }
         BackHandler(onBack = home)
-        PodcastScreen(playing, podcast, home, { inText = true }) { id, text ->
+        PodcastScreen(playing, podcast, home, stop, { inText = true }) { id, text ->
             playing.play(id)
             if (text || view.openText) inText = true
         }
     } else {
-        LibraryScreen(playing, podcasts, view, { inSettings = true }) { id ->
+        LibraryScreen(playing, podcasts, view, stop, { inManage = true }, { inSettings = true }) { id ->
             opened = id
             // opening a podcast goes on where the listener stopped in it
             if (at?.first?.id == id) playing.play(state.episodeId)
@@ -138,8 +144,10 @@ fun Screens(app: App, controller: MediaController?) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryScreen(playing: Playing, podcasts: List<Podcast>?, view: ViewSettings, onSettings: () -> Unit, onOpen: (String) -> Unit) {
+private fun LibraryScreen(playing: Playing, podcasts: List<Podcast>?, view: ViewSettings, onLeave: (Podcast) -> Unit, onManage: () -> Unit, onSettings: () -> Unit, onOpen: (String) -> Unit) {
     val app = playing.app
+    val managed by app.managed.collectAsState()
+    var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val adding by app.adding.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), app::import)
     val pick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "audio/*")) }
@@ -178,15 +186,23 @@ private fun LibraryScreen(playing: Playing, podcasts: List<Podcast>?, view: View
                 OutlinedButton(onSettings) { Text(stringResource(R.string.folder_title)) }
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(podcasts.orEmpty(), { it.id }) { p -> PodcastCard(p, view, p.id == playing.podcast?.id) { onOpen(p.id) } }
+                val waiting = managed.count { it.place == Place.AVAILABLE }
+                // something to decide about comes first, otherwise the overview waits at the end
+                if (waiting > 0 && !adding) item("new") { Button(onManage) { Text(pluralStringResource(R.plurals.waiting, waiting, waiting)) } }
+                items(podcasts.orEmpty(), { it.id }) { p -> PodcastCard(p, view, p.id == playing.podcast?.id, { removing = p.id }) { onOpen(p.id) } }
+                if (managed.isNotEmpty()) item("manage") {
+                    val away = managed.count { it.place != Place.PHONE && it.place != Place.AVAILABLE }
+                    TextButton(onManage) { Text(stringResource(R.string.manage) + if (away > 0) " · " + stringResource(R.string.not_shown, away) else "") }
+                }
             }
         }
     }
+    managed.firstOrNull { it.podcast != null && it.podcast.id == removing }?.let { RemoveDialog(app, it, canHide = true, onLeave) { removing = null } }
     Messages(app)
 }
 
 @Composable
-private fun PodcastCard(podcast: Podcast, view: ViewSettings, playing: Boolean, onOpen: () -> Unit) {
+private fun PodcastCard(podcast: Podcast, view: ViewSettings, playing: Boolean, onRemove: () -> Unit, onOpen: () -> Unit) {
     OutlinedCard(onOpen, Modifier.fillMaxWidth(), border = if (playing) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else CardDefaults.outlinedCardBorder()) {
         Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             if (view.show != ListShow.NONE) Tile(podcast, view.show, if (view.show == ListShow.PICTURE) 88.dp else 56.dp)
@@ -195,7 +211,10 @@ private fun PodcastCard(podcast: Podcast, view: ViewSettings, playing: Boolean, 
                 if (view.descriptions && podcast.description.isNotEmpty()) Text(
                     podcast.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
-                Text(info(podcast), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(info(podcast), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onRemove) { Text(stringResource(R.string.remove)) }
+                }
             }
         }
     }
@@ -203,7 +222,7 @@ private fun PodcastCard(podcast: Podcast, view: ViewSettings, playing: Boolean, 
 
 /** "12 episodes · 95 min" */
 @Composable
-private fun info(podcast: Podcast): String {
+internal fun info(podcast: Podcast): String {
     val minutes = (podcast.episodes.sumOf { it.durationMs } + 30_000) / 60_000
     return stringResource(R.string.podcast_info, pluralStringResource(R.plurals.episodes, podcast.episodes.size, podcast.episodes.size), minutes)
 }
@@ -216,7 +235,7 @@ private fun BottomBar(content: @Composable () -> Unit) = Surface(tonalElevation 
 /** One podcast: only the names of its episodes. A tap plays; a double tap also opens the text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PodcastScreen(playing: Playing, podcast: Podcast, onBack: () -> Unit, onText: () -> Unit, onPlay: (id: String, text: Boolean) -> Unit) {
+private fun PodcastScreen(playing: Playing, podcast: Podcast, onBack: () -> Unit, onLeave: (Podcast) -> Unit, onText: () -> Unit, onPlay: (id: String, text: Boolean) -> Unit) {
     val app = playing.app
     val state = playing.state
     val controller = playing.controller
@@ -266,7 +285,7 @@ private fun PodcastScreen(playing: Playing, podcast: Podcast, onBack: () -> Unit
                     if (podcast.description.isNotEmpty()) Text(podcast.description, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     Row {
                         TextButton({ look = true }) { Text(stringResource(R.string.look)) }
-                        TextButton({ deleting = true }) { Text(stringResource(R.string.delete)) }
+                        TextButton({ deleting = true }) { Text(stringResource(R.string.remove)) }
                     }
                     HorizontalDivider()
                 }
@@ -299,18 +318,8 @@ private fun PodcastScreen(playing: Playing, podcast: Podcast, onBack: () -> Unit
     Messages(app)
     if (options && controller != null) Options(app, controller, state) { options = false }
     if (look) LookDialog(app, podcast) { look = false }
-    if (deleting) AlertDialog(
-        { deleting = false },
-        {
-            TextButton({
-                if (playing.podcast?.id == podcast.id) controller?.run { stop(); clearMediaItems() }
-                app.delete(podcast)
-                deleting = false
-            }) { Text(stringResource(R.string.delete)) }
-        },
-        dismissButton = { TextButton({ deleting = false }) { Text(stringResource(R.string.cancel)) } },
-        text = { Text(stringResource(R.string.delete_question, podcast.title)) },
-    )
+    val managed by app.managed.collectAsState()
+    if (deleting) managed.firstOrNull { it.podcast?.id == podcast.id }?.let { RemoveDialog(app, it, canHide = true, onLeave) { deleting = false } }
 }
 
 /** Scrolls only when the row is not whole on the screen; a finger on the list has precedence. */
